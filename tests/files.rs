@@ -148,6 +148,21 @@ fn errors_name_the_file_and_expose_their_cause() {
     assert_eq!(error.io_kind(), Some(ErrorKind::InvalidData));
 }
 
+/// As when the variable that should hold the path is not set.
+#[test]
+fn a_path_that_names_no_file_is_an_error_from_the_start() {
+    let error = rufdb::open("", 0).err().unwrap();
+    assert_eq!(error.io_kind(), Some(ErrorKind::InvalidInput));
+    let file = TextFileSync::new("..");
+    for error in [
+        file.write(&"text".into()).unwrap_err(),
+        file.lock().err().unwrap(),
+    ] {
+        let message = error.to_string();
+        assert!(message.ends_with("does not name a file"), "{message}");
+    }
+}
+
 #[test]
 fn files_nested_too_deeply_are_refused_in_both_directions() {
     let dir = tempdir().unwrap();
@@ -158,11 +173,14 @@ fn files_nested_too_deeply_are_refused_in_both_directions() {
     let deepest = file.read().unwrap().unwrap();
     file.write(&deepest).unwrap();
     let deeper = json!([deepest]);
-    assert!(matches!(file.write(&deeper), Err(Error::DepthLimit)));
+    assert!(matches!(file.write(&deeper), Err(Error::DepthLimit { .. })));
     assert_eq!(file.read().unwrap(), Some(deepest));
 
     fs::write(file.path(), nested(100_000)).unwrap();
-    assert!(matches!(file.read(), Err(Error::DepthLimit)));
+    let error = file.read().unwrap_err();
+    assert!(matches!(error, Error::DepthLimit { .. }), "{error:?}");
+    assert_eq!(error.path(), Some(file.path()));
+    assert!(error.to_string().ends_with("deep.json"), "{error}");
 }
 
 #[test]
@@ -206,6 +224,64 @@ mod unix {
             file.write(&String::new()).unwrap();
             assert_eq!(mode(file.path()), private);
         }
+    }
+
+    /// Run `test` while `directory` has the permissions `mode`. Skipped for
+    /// root, whom permissions do not stop.
+    fn with_mode(directory: &Path, mode: u32, test: impl FnOnce()) {
+        let set = |mode| fs::set_permissions(directory, fs::Permissions::from_mode(mode));
+        set(0).unwrap();
+        let is_root = fs::read_dir(directory).is_ok();
+        set(mode).unwrap();
+        if !is_root {
+            test();
+        }
+        set(0o700).unwrap();
+    }
+
+    /// The file may be writable. It is the directory that is not, and nobody
+    /// would look there if the error only named the file.
+    #[test]
+    fn errors_name_what_could_not_be_created() {
+        let dir = tempdir().unwrap();
+        let file = TextFileSync::new(dir.path().join("db"));
+        file.write(&"old".into()).unwrap();
+        with_mode(dir.path(), 0o500, || {
+            let error = file.write(&"new".into()).unwrap_err();
+            assert_eq!(error.io_kind(), Some(ErrorKind::PermissionDenied));
+            assert_eq!(error.path().unwrap().parent(), Some(dir.path()));
+            assert!(error.to_string().contains("failed to create "), "{error}");
+
+            let new = dir.path().join("new");
+            let file = TextFileSync::new(new.join("db"));
+            for error in [
+                file.write(&"text".into()).unwrap_err(),
+                file.lock().err().unwrap(),
+            ] {
+                assert_eq!(error.path(), Some(new.as_path()), "{error}");
+            }
+        });
+        assert_eq!(file.read().unwrap().as_deref(), Some("old"));
+    }
+
+    /// Flushing the directory takes the permission to read it, and finding out
+    /// after the rename would be too late.
+    #[test]
+    fn a_write_that_cannot_be_made_durable_is_not_made() {
+        let dir = tempdir().unwrap();
+        let file = JsonFileSync::new(dir.path().join("db.json")).durable();
+        file.write(&1).unwrap();
+        let mut db = rufdb::LowSync::new(file, 1);
+        with_mode(dir.path(), 0o300, || {
+            let change = |n: &mut i32| {
+                *n = 2;
+                Ok(())
+            };
+            let error = db.transaction(change).unwrap_err();
+            assert_eq!(error.path(), Some(dir.path()), "{error}");
+        });
+        assert_eq!((db.data, db.adapter.read().unwrap()), (1, Some(1)));
+        assert_eq!(names(dir.path()), [".db.json.lock", "db.json"]);
     }
 
     #[test]

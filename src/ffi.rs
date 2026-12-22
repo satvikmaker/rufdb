@@ -46,7 +46,7 @@ impl From<Error> for Failure {
         let status = match error {
             Error::Io { .. } => Status::Io,
             // A `Db` has no custom code, so what is left is about the JSON.
-            Error::Json { .. } | Error::DepthLimit | Error::Custom(_) => Status::InvalidJson,
+            Error::Json { .. } | Error::DepthLimit { .. } | Error::Custom(_) => Status::InvalidJson,
         };
         Self {
             status,
@@ -64,8 +64,8 @@ fn record<R>(call: impl FnOnce() -> Result<R, Failure>) -> Result<R, Status> {
     let (result, message) = match call() {
         Ok(value) => (Ok(value), None),
         Err(Failure { status, message }) => {
-            // A file name or a parse error never contains a NUL.
-            (Err(status), CString::new(message).ok())
+            let message = CString::new(message).expect("file names and parse errors have no NUL");
+            (Err(status), Some(message))
         }
     };
     LAST_ERROR.set(message);

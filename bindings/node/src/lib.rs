@@ -29,7 +29,8 @@ fn js_error(env: &Env, error: &rufdb::Error) -> Error {
         object.set("path", error.path().and_then(|path| path.to_str()))?;
         Ok(Error::from(object.to_unknown()))
     };
-    build().unwrap_or_else(|e: Error| e)
+    // Should that fail, the message is still the one that matters.
+    build().unwrap_or_else(|_: Error| Error::from_reason(error.to_string()))
 }
 
 fn promise<'env, T: Send + ToNapiValue + 'static>(

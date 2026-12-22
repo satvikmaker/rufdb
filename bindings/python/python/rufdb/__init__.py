@@ -74,7 +74,7 @@ class Database(Generic[T]):
     def _parse(self, text: str) -> T:
         try:
             return cast(T, json.loads(text))
-        except json.JSONDecodeError as error:
+        except (ValueError, RecursionError) as error:
             error.add_note(f"while reading {self._path}")
             raise
 

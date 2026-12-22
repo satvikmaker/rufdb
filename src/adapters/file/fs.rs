@@ -1,5 +1,6 @@
 //! The filesystem operations every file adapter is built on.
 
+use std::ffi::{OsStr, OsString};
 use std::fs::{self, File, OpenOptions};
 use std::hash::{BuildHasher, RandomState};
 use std::io::{self, ErrorKind, Write};
@@ -11,7 +12,11 @@ use crate::error::Error;
 pub(super) fn read(path: &Path) -> Result<Option<String>, Error> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
-        Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
+        Err(e) if e.kind() == ErrorKind::NotFound => {
+            // Nothing can ever be stored at a path like "".
+            file_name("read", path)?;
+            Ok(None)
+        }
         Err(e) => Err(Error::io("read", path, e)),
     }
 }
@@ -23,18 +28,12 @@ pub(super) fn read(path: &Path) -> Result<Option<String>, Error> {
 /// concurrent writers cannot mix theirs. With `durable`, the new contents are
 /// also on the device before this returns.
 pub(super) fn replace(path: &Path, text: &str, durable: bool) -> Result<(), Error> {
-    let staging = sibling(
-        path,
-        &format!("{:016x}.tmp", RandomState::new().hash_one(())),
-    );
-    try_replace(path, &staging, text, durable).map_err(|e| Error::io("write", path, e))
-}
-
-fn try_replace(path: &Path, staging: &Path, text: &str, durable: bool) -> io::Result<()> {
+    let random = RandomState::new().hash_one(());
+    let staging = sibling("write", path, &format!("{random:016x}.tmp"))?;
     let permissions = match fs::metadata(path) {
         Ok(metadata) => Some(metadata.permissions()),
         Err(e) if e.kind() == ErrorKind::NotFound => None,
-        Err(e) => return Err(e),
+        Err(e) => return Err(Error::io("write", path, e)),
     };
 
     // `create_new` never follows a symlink someone else left at this path.
@@ -45,16 +44,40 @@ fn try_replace(path: &Path, staging: &Path, text: &str, durable: bool) -> io::Re
         // Until it has the old file's permissions, nobody else may read it.
         std::os::unix::fs::OpenOptionsExt::mode(&mut options, 0o600);
     }
-    let file = with_parent(path, || options.open(staging))?;
+    let file = open_sibling("create", &staging, &options)?;
 
-    let result = fill(file, text, permissions, durable).and_then(|()| rename(staging, path));
+    let result = fill_and_rename(file, &staging, path, text, permissions, durable);
     if result.is_err() {
         // The write's own error is the one worth reporting.
-        let _ = fs::remove_file(staging);
-        return result;
+        let _ = fs::remove_file(&staging);
     }
-    if durable {
-        sync_directory(path)?;
+    result
+}
+
+fn fill_and_rename(
+    file: File,
+    staging: &Path,
+    path: &Path,
+    text: &str,
+    permissions: Option<fs::Permissions>,
+    durable: bool,
+) -> Result<(), Error> {
+    // A rename is durable once its directory is flushed. Windows has no way to
+    // do that, and journals renames itself.
+    let parent = directory(path);
+    let to_flush = if durable && cfg!(unix) {
+        // Before the rename, so that failing here leaves the old file in place.
+        Some(File::open(parent).map_err(|e| Error::io("flush", parent, e))?)
+    } else {
+        None
+    };
+    fill(file, text, permissions, durable)
+        .and_then(|()| rename(staging, path))
+        .map_err(|e| Error::io("write", path, e))?;
+    if let Some(parent_file) = to_flush {
+        parent_file
+            .sync_all()
+            .map_err(|e| Error::io("flush", parent, e))?;
     }
     Ok(())
 }
@@ -98,42 +121,35 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
     fs::rename(from, to)
 }
 
-/// Make a rename in `path`'s directory durable.
-#[cfg(unix)]
-fn sync_directory(path: &Path) -> io::Result<()> {
-    File::open(directory(path))?.sync_all()
-}
-
-/// Windows has no way to flush a directory, and journals renames itself.
-#[cfg(not(unix))]
-fn sync_directory(_path: &Path) -> io::Result<()> {
-    Ok(())
-}
-
 /// Wait for, then hold, the lock that serializes transactions on `path`, until
 /// the returned file is closed. The system releases it if the process dies.
 ///
 /// The lock is on a `.<name>.lock` file beside the target, because every write
 /// replaces the target itself. It stays behind: deleting it would let two
 /// processes hold "the" lock on two different files.
+///
+/// A signal can end the wait with [`ErrorKind::Interrupted`]. That is left to
+/// the caller, because Python has to run its signal handlers before it goes on.
 pub(super) fn lock(path: &Path) -> Result<File, Error> {
-    let lock_path = sibling(path, "lock");
+    let lock_path = sibling("lock", path, "lock")?;
     let mut options = OpenOptions::new();
     options.create(true).append(true);
-    with_parent(path, || options.open(&lock_path))
-        .and_then(|file| file.lock().map(|()| file))
-        .map_err(|e| Error::io("lock", &lock_path, e))
+    let file = open_sibling("lock", &lock_path, &options)?;
+    file.lock().map_err(|e| Error::io("lock", &lock_path, e))?;
+    Ok(file)
 }
 
-/// Run `open`, creating `path`'s directory first if that is what was missing.
-fn with_parent(path: &Path, open: impl Fn() -> io::Result<File>) -> io::Result<File> {
-    match open() {
+/// Open `path`, creating its directory first if that is what was missing.
+fn open_sibling(op: &'static str, path: &Path, options: &OpenOptions) -> Result<File, Error> {
+    let result = match options.open(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => {
-            fs::create_dir_all(directory(path))?;
-            open()
+            let parent = directory(path);
+            fs::create_dir_all(parent).map_err(|e| Error::io("create", parent, e))?;
+            options.open(path)
         }
         result => result,
-    }
+    };
+    result.map_err(|e| Error::io(op, path, e))
 }
 
 fn directory(path: &Path) -> &Path {
@@ -144,10 +160,18 @@ fn directory(path: &Path) -> &Path {
 }
 
 /// `.<name>.<suffix>`, in the same directory as `path`.
-fn sibling(path: &Path, suffix: &str) -> PathBuf {
-    let mut name = std::ffi::OsString::from(".");
-    name.push(path.file_name().unwrap_or_default());
+fn sibling(op: &'static str, path: &Path, suffix: &str) -> Result<PathBuf, Error> {
+    let mut name = OsString::from(".");
+    name.push(file_name(op, path)?);
     name.push(".");
     name.push(suffix);
-    path.with_file_name(name)
+    Ok(path.with_file_name(name))
+}
+
+/// The last part of `path`, which paths such as `""` and `..` do not have.
+fn file_name<'a>(op: &'static str, path: &'a Path) -> Result<&'a OsStr, Error> {
+    path.file_name().ok_or_else(|| {
+        let reason = "the path does not name a file";
+        Error::io(op, path, io::Error::new(ErrorKind::InvalidInput, reason))
+    })
 }

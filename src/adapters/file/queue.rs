@@ -1,6 +1,7 @@
 use std::fs::File;
+use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
-use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+use std::sync::{Arc, Mutex, MutexGuard, Weak};
 
 use tokio::sync::Mutex as AsyncMutex;
 
@@ -44,20 +45,24 @@ struct Queue {
     outcome: Result<(), Error>,
 }
 
-/// What is behind these mutexes is replaced field by field with nothing that
-/// can panic in between, so there is no broken state for poisoning to flag.
 fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
-    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+    mutex.lock().expect("nothing panics while holding it")
 }
 
 /// Run blocking work on Tokio's thread pool. It runs to the end even if the
-/// returned future is dropped.
+/// returned future is dropped. If it panics, so does the future: a bug in
+/// somebody's `parse` is not a problem with the file.
 pub(super) async fn blocking<R: Send + 'static>(
     work: impl FnOnce() -> Result<R, Error> + Send + 'static,
 ) -> Result<R, Error> {
-    tokio::task::spawn_blocking(work)
-        .await
-        .map_err(Error::custom)?
+    match tokio::task::spawn_blocking(work).await {
+        Ok(result) => result,
+        Err(e) if e.is_panic() => resume_unwind(e.into_panic()),
+        // The other way to fail, for work that nobody aborts.
+        Err(_) => Err(Error::custom(
+            "the Tokio runtime shut down before the file was touched",
+        )),
+    }
 }
 
 impl TextFile {
@@ -114,8 +119,12 @@ impl TextFile {
                 if queue.finished >= number {
                     return queue.outcome.clone();
                 }
+                // The write that took this text can fail to start: its runtime
+                // shut down, or it was polled where there is none.
                 let Some(text) = queue.waiting.take() else {
-                    return Err(Error::custom("an earlier write never finished"));
+                    return Err(Error::custom(
+                        "not written: the write this one was folded into never finished",
+                    ));
                 };
                 (queue.newest, text)
             };

@@ -11,6 +11,7 @@ import {
   DataFileSync,
   JSONFile,
   JSONFilePreset,
+  JSONFileSync,
   JSONFileSyncPreset,
   Low,
   LowSync,
@@ -115,10 +116,20 @@ test('errors say what failed, and have a code', async () => {
   assert.throws(() => JSONFileSyncPreset(file, {}), { name: 'SyntaxError', message })
 })
 
+test('a path of the wrong type is refused', () => {
+  for (const bad of [undefined, null, 5, { path: 'db.json' }]) {
+    assert.throws(() => new JSONFileSync(bad), { name: 'TypeError', message: /path must be a string/ })
+  }
+})
+
 test('data JSON cannot hold is refused, and the file kept', async () => {
   const file = temporaryFile()
   const db = await JSONFilePreset(file, { a: 1 })
   await db.write()
+  const { data } = db
+  db.data = undefined
+  await assert.rejects(db.write(), { name: 'TypeError', message: /undefined cannot be stored/ })
+  db.data = data
   db.data.self = db.data
   await assert.rejects(db.write(), { name: 'TypeError', message: /circular/ })
   assert.deepEqual(readJSON(file), { a: 1 })
