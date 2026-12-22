@@ -149,6 +149,68 @@ async fn transactions_do_not_lose_each_others_updates() {
 
 /// Dropping a transaction in the middle of its write must not let another one
 /// in before that write has ended.
+/// Waiting takes no thread of Tokio's pool. If it did, the transaction in
+/// progress would find none left to write with, and all would wait forever.
+#[test]
+fn any_number_of_databases_can_wait_for_one_file() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db.json");
+    let runtime = tokio::runtime::Builder::new_multi_thread()
+        .max_blocking_threads(2)
+        .enable_time()
+        .build()
+        .unwrap();
+    let tasks: Vec<_> = (0..20)
+        .map(|_| {
+            let mut db = Low::new(JsonFile::new(&path), 0);
+            runtime.spawn(async move {
+                db.transaction(|n| {
+                    *n += 1;
+                    Ok(())
+                })
+                .await
+            })
+        })
+        .collect();
+    let all = runtime.block_on(async { timeout(Duration::from_secs(30), join_all(tasks)).await });
+    // Dropping the runtime would wait for stuck threads.
+    runtime.shutdown_background();
+    for result in all.expect("nobody waits forever") {
+        result.unwrap().unwrap();
+    }
+    assert_eq!(fs::read_to_string(&path).unwrap(), "20");
+}
+
+/// A durable write that is folded into an ordinary one is still durable. What
+/// shows it here is the error when the directory cannot be flushed.
+#[cfg(unix)]
+#[tokio::test]
+async fn a_folded_write_is_as_durable_as_the_strictest() {
+    use std::os::unix::fs::PermissionsExt;
+
+    let dir = tempdir().unwrap();
+    let plain = TextFile::new(dir.path().join("db"));
+    let durable = plain.clone().durable();
+    let mode = |mode| fs::set_permissions(dir.path(), fs::Permissions::from_mode(mode)).unwrap();
+    mode(0o300);
+    let is_root = fs::read_dir(dir.path()).is_ok();
+    let text = "text".to_owned();
+    let alone = plain.write(&text).await;
+    let results = [
+        join_all([plain.write(&text), durable.write(&text)]).await,
+        join_all([durable.write(&text), plain.write(&text)]).await,
+    ];
+    let after = plain.write(&text).await;
+    mode(0o700);
+
+    alone.unwrap();
+    after.unwrap();
+    for result in results.into_iter().flatten().filter(|_| !is_root) {
+        let flushing = matches!(&result, Err(Error::Io { op, .. }) if *op == Operation::Flush);
+        assert!(flushing, "{result:?}");
+    }
+}
+
 #[tokio::test(flavor = "multi_thread")]
 async fn an_abandoned_transaction_keeps_its_lock_until_its_write_ends() {
     let dir = tempdir().unwrap();

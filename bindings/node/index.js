@@ -179,6 +179,15 @@ export class JSONFileSync extends DataFileSync {
 // Copies in and out, so that changing `db.data` never changes what is stored.
 export class Memory {
   #data = null
+  #unlocked = Promise.resolve()
+
+  async lock() {
+    const before = this.#unlocked
+    const { promise, resolve } = Promise.withResolvers()
+    this.#unlocked = promise
+    await before
+    return { release: resolve }
+  }
 
   async read() {
     return structuredClone(this.#data)

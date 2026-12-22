@@ -56,6 +56,17 @@ class DatabaseTest(unittest.TestCase):
         rufdb.open(self.path, 1, durable=True).write()
         self.assertEqual(self.stored(), 1)
 
+    @unittest.skipIf(os.name == "nt" or os.getuid() == 0, "Unix permissions")
+    def test_durable_is_passed_on(self):
+        directory = os.path.dirname(self.path)
+        self.addCleanup(os.chmod, directory, 0o700)
+        # Only a durable write opens the directory, to flush it.
+        os.chmod(directory, 0o300)
+        rufdb.open(self.path, 1).write()
+        with self.assertRaises(PermissionError) as caught:
+            rufdb.open(self.path, 1, durable=True).write()
+        self.assertEqual(caught.exception.filename, directory)
+
     @unittest.skipIf(os.name == "nt", "Unix permissions")
     def test_permissions_are_kept(self):
         rufdb.open(self.path, 1).write()

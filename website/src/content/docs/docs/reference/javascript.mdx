@@ -74,7 +74,7 @@ The adapter.
 
 Each has a counterpart for `LowSync` that ends in `Sync`. `options` is `{ durable }`, as above.
 
-They all have `read()`, which gives the data or `null`, and `write(data)`. The file adapters also have `lock()`, which gives an object with a `release()` method; `transaction` calls it.
+They all have `read()`, which gives the data or `null`, and `write(data)`. The file adapters and `Memory` also have `lock()`, which gives an object with a `release()` method; `transaction` calls it.
 
 ```js
 import { JSONFileSync } from 'rufdb'

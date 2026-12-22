@@ -17,7 +17,7 @@ lowdb 8 does not promise to survive this. It says that one process may have a fi
 
 **One update.** The median time from calling `update` until the change is in the file, for a database with that many small records. This is where lowdb 8 is far ahead: it adds a line to its log, while rufdb and lowdb 7 write the whole file.
 
-None of the three is asked to survive a power cut here. rufdb can, with [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts), at a few milliseconds more per write.
+None of the three is asked to survive a power cut here. rufdb can, with [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts), at a cost of milliseconds per write that depends on the device.
 
 ## Run it yourself
 

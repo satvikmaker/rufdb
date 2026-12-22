@@ -23,7 +23,7 @@ impl TextFileSync {
     }
 
     /// Flush every write to the device, so that it survives a power cut. Costs
-    /// a few milliseconds per write.
+    /// a few milliseconds per write, or more, depending on the device.
     pub fn durable(mut self) -> Self {
         self.durable = true;
         self

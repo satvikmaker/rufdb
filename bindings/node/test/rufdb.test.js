@@ -86,6 +86,20 @@ test('durable files read and write like any other', async () => {
   assert.equal(readJSON(file), 1)
 })
 
+const canReadEverything = process.platform === 'win32' || process.getuid() === 0
+test('durable is passed on', { skip: canReadEverything }, async t => {
+  const file = temporaryFile()
+  const directory = path.dirname(file)
+  t.after(() => fs.chmodSync(directory, 0o700))
+  // Only a durable write opens the directory, to flush it.
+  fs.chmodSync(directory, 0o300)
+  const options = { durable: true }
+  await new JSONFile(file).write(1)
+  new JSONFileSync(file).write(1)
+  await assert.rejects(new JSONFile(file, options).write(2), { code: 'EACCES', path: directory })
+  assert.throws(() => new JSONFileSync(file, options).write(2), { code: 'EACCES', path: directory })
+})
+
 test('data files take any format', async () => {
   const lines = { parse: text => text.split('\n'), stringify: items => items.join('\n') }
   const file = temporaryFile()
@@ -206,6 +220,16 @@ test('transactions in one process take turns', async () => {
   }
   await Promise.all(Array.from({ length: 40 }, (_, i) => (i % 2 ? one : two).transaction(increment)))
   assert.deepEqual(readJSON(file), { n: 40 })
+})
+
+test('transactions in memory take turns, as they do in a file', async () => {
+  const db = new Low(new Memory(), { n: 0 })
+  const add = data => new Promise(resolve => setImmediate(() => resolve(++data.n)))
+  const failing = db.transaction(() => Promise.reject(new Error('no'))).catch(e => e.message)
+  const results = await Promise.all(Array.from({ length: 10 }, () => db.transaction(add)))
+  assert.deepEqual(results, [1, 2, 3, 4, 5, 6, 7, 8, 9, 10])
+  assert.deepEqual(db.data, { n: 10 })
+  assert.equal(await failing, 'no')
 })
 
 test('transactions in several processes take turns', async () => {

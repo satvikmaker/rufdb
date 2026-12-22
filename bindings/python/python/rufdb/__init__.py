@@ -92,6 +92,6 @@ def open(
 
     The file is created by the first write, not by this. With `durable`, every
     write is flushed to the device, so that it survives a power cut; that costs
-    a few milliseconds per write.
+    a few milliseconds per write, or more, depending on the device.
     """
     return Database(path, default, durable=durable)

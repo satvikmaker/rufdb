@@ -1,14 +1,16 @@
 use std::fmt;
 use std::fs::File;
+use std::mem;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
 use std::sync::{Arc, Mutex, MutexGuard, Weak};
+use std::thread;
 
-use tokio::sync::Mutex as AsyncMutex;
+use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
 use super::fs;
 use crate::adapter::{Adapter, LockGuard};
-use crate::error::Error;
+use crate::error::{Error, Operation};
 
 /// The async counterpart of [`TextFileSync`](super::TextFileSync). Needs a
 /// Tokio runtime.
@@ -41,6 +43,8 @@ struct Shared {
 struct Queue {
     newest: u64,
     waiting: Option<String>,
+    /// Whether `waiting`, or a write folded into it, has to be durable.
+    durable: bool,
     /// The newest write that has finished, and how it went. It stands for every
     /// older one.
     finished: u64,
@@ -67,6 +71,21 @@ pub(super) async fn blocking<R: Send + 'static>(
     }
 }
 
+/// Take the file lock on a thread of its own. Tokio's pool has a limited number
+/// of threads, and if all of them waited here, the transaction they wait for
+/// would find none to write with.
+async fn wait_for_lock(file: Arc<Shared>) -> Result<File, Error> {
+    let (sender, receiver) = oneshot::channel();
+    let path = file.path.clone();
+    thread::Builder::new()
+        .name("rufdb lock".into())
+        // Nobody receives it if the transaction was abandoned. That drops the
+        // file, and with it the lock.
+        .spawn(move || sender.send(fs::lock(&file.path)))
+        .map_err(|e| Error::io(Operation::Lock, &path, e))?;
+    receiver.await.expect("the thread always sends")
+}
+
 impl fmt::Debug for TextFile {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         f.debug_struct("TextFile")
@@ -84,6 +103,7 @@ impl TextFile {
                 queue: Mutex::new(Queue {
                     newest: 0,
                     waiting: None,
+                    durable: false,
                     finished: 0,
                     outcome: Ok(()),
                 }),
@@ -96,7 +116,7 @@ impl TextFile {
     }
 
     /// Flush every write to the device, so that it survives a power cut. Costs
-    /// a few milliseconds per write.
+    /// a few milliseconds per write, or more, depending on the device.
     pub fn durable(mut self) -> Self {
         self.durable = true;
         self
@@ -120,12 +140,13 @@ impl TextFile {
             let mut queue = locked(&file.queue);
             queue.newest += 1;
             queue.waiting = Some(text);
+            queue.durable |= durable;
             queue.newest
         };
 
         async move {
             let turn = Arc::clone(&file.writing).lock_owned().await;
-            let (covers, text) = {
+            let (covers, text, durable) = {
                 let mut queue = locked(&file.queue);
                 if queue.finished >= number {
                     return queue.outcome.clone();
@@ -137,7 +158,7 @@ impl TextFile {
                         "not written: the write this one was folded into never finished",
                     ));
                 };
-                (queue.newest, text)
+                (queue.newest, text, mem::take(&mut queue.durable))
             };
             let transaction_lock = locked(&file.lock).upgrade();
 
@@ -169,7 +190,7 @@ impl Adapter<String> for TextFile {
     async fn lock(&self) -> Result<LockGuard, Error> {
         let turn = Arc::clone(&self.file.transacting).lock_owned().await;
         let file = Arc::clone(&self.file);
-        let lock = Arc::new(blocking(move || fs::lock(&file.path)).await?);
+        let lock = Arc::new(wait_for_lock(file).await?);
         *locked(&self.file.lock) = Arc::downgrade(&lock);
         Ok(LockGuard::new((lock, turn)))
     }

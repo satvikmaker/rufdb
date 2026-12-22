@@ -38,8 +38,7 @@ export class Low<T = unknown> {
   update(fn: (data: T) => unknown): Promise<void>
   /**
    * Read, change and store as one step. The adapter's `lock` keeps other
-   * transactions out, in this process or another. Of the adapters in this
-   * package, only the file ones have it.
+   * transactions out: those of the file adapters in any process.
    *
    * `fn` gets the data as it is stored now, or a copy of `data` if nothing is
    * stored yet. If it throws, or storing fails, neither the storage nor `data`
@@ -62,8 +61,7 @@ export class LowSync<T = unknown> {
   update(fn: (data: T) => unknown): void
   /**
    * Read, change and store as one step. The adapter's `lock` keeps other
-   * transactions out, in this process or another. Of the adapters in this
-   * package, only the file ones have it.
+   * transactions out: those of the file adapters in any process.
    *
    * `fn` gets the data as it is stored now, or a copy of `data` if nothing is
    * stored yet. If it throws, or storing fails, neither the storage nor `data`
@@ -76,7 +74,7 @@ export class LowSync<T = unknown> {
 export interface FileOptions {
   /**
    * Flush every write to the device, so that it survives a power cut. Costs a
-   * few milliseconds per write.
+   * few milliseconds per write, or more, depending on the device.
    */
   durable?: boolean
 }
@@ -132,6 +130,7 @@ export class JSONFileSync<T> extends DataFileSync<T> {
 export class Memory<T> implements Adapter<T> {
   read(): Promise<T | null>
   write(data: T): Promise<void>
+  lock(): Promise<Lock>
 }
 
 /** The synchronous counterpart of {@link Memory}. */
