@@ -6,7 +6,7 @@
 use std::io::ErrorKind;
 
 use napi::JsValue;
-use napi::bindgen_prelude::{Env, Error, JsObjectValue, PromiseRaw, Result, ToNapiValue};
+use napi::bindgen_prelude::{Env, Error, PromiseRaw, Result, ToNapiValue};
 use napi_derive::napi;
 use rufdb::adapters;
 use rufdb::{Adapter, LockGuard, SyncAdapter};
@@ -37,7 +37,7 @@ fn promise<'env, T: Send + ToNapiValue + 'static>(
     work: impl Future<Output = std::result::Result<T, rufdb::Error>> + Send + 'static,
 ) -> Result<PromiseRaw<'env, T>> {
     env.spawn_future_with_callback(async { Ok(work.await) }, |env, result| {
-        result.map_err(|e| js_error(&env, &e))
+        result.map_err(|e| js_error(env, &e))
     })
 }
 

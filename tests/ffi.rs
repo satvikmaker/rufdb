@@ -177,7 +177,7 @@ fn the_deepest_document_fits_on_a_small_stack() {
 /// `include/rufdb.h` is written by hand.
 #[test]
 fn the_header_declares_what_the_library_exports() {
-    fn functions<'a>(text: &'a str, is_declaration: impl Fn(&str) -> bool) -> Vec<&'a str> {
+    fn functions(text: &str, is_declaration: impl Fn(&str) -> bool) -> Vec<&str> {
         let mut names: Vec<_> = text
             .lines()
             .filter(|line| is_declaration(line))
