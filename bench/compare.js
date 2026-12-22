@@ -1,4 +1,5 @@
-// What happens to your data, and how long it takes. Prints Markdown.
+// What happens to your data, and how long it takes. Prints Markdown, and writes
+// JSON for the website to the file named on the command line, if there is one.
 
 import { spawn } from 'node:child_process'
 import fs from 'node:fs'
@@ -71,20 +72,29 @@ const results = {}
 for (const name of names) {
   const { reported, count } = await countTogether(name)
   results[name] = {
-    [`${PROCESSES} processes, ${INCREMENTS} increments each`]: `${count} of ${PROCESSES * INCREMENTS}`,
-    'increments that reported success': reported,
-    'a 0600 file, after an update': await permissionsAfterUpdate(name)
+    [`${PROCESSES} processes add 1 to a number, ${INCREMENTS} times each`]: `${count} of ${PROCESSES * INCREMENTS}`,
+    'Additions that reported success': String(reported),
+    'Permissions of a 0600 file after an update': await permissionsAfterUpdate(name)
   }
   for (const records of RECORDS) {
     const milliseconds = await timeUpdate(name, records)
-    results[name][`one update, ${records.toLocaleString('en')} records`] = `${milliseconds.toFixed(3)} ms`
+    results[name][`One update among ${records.toLocaleString('en')} records`] = `${milliseconds.toPrecision(2)} ms`
   }
 }
 
-const cpu = os.cpus()[0].model.trim()
-console.log(`${new Date().toISOString().slice(0, 10)}, Node ${process.versions.node}, ${os.type()} ${os.arch()}, ${cpu}\n`)
+const date = new Date().toISOString().slice(0, 10)
+const environment = `Node ${process.versions.node}, ${os.type()} ${os.arch()}, ${os.cpus().length} × ${os.cpus()[0].model.trim()}`
+const rows = Object.keys(results[names[0]]).map(label => ({
+  label,
+  values: names.map(name => results[name][label])
+}))
+
+console.log(`${date}, ${environment}\n`)
 console.log(`| | ${names.join(' | ')} |\n|---|${'---|'.repeat(names.length)}`)
-for (const row of Object.keys(results[names[0]])) {
-  console.log(`| ${row} | ${names.map(name => results[name][row]).join(' | ')} |`)
+for (const { label, values } of rows) console.log(`| ${label} | ${values.join(' | ')} |`)
+
+const output = process.argv[2]
+if (output) {
+  fs.writeFileSync(output, `${JSON.stringify({ date, environment, databases: names, rows }, null, 2)}\n`)
 }
 fs.rmSync(directory, { recursive: true })

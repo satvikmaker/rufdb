@@ -4,6 +4,12 @@ name: Comparison
 # README and on the website.
 on:
   workflow_dispatch:
+  pull_request:
+    paths: ['bench/**', '.github/workflows/bench.yml']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
 
 permissions:
   contents: read
@@ -19,5 +25,10 @@ jobs:
           node-version: 24
       - run: npm ci && npm run build
         working-directory: bindings/node
-      - run: npm install && npm start | tee "$GITHUB_STEP_SUMMARY"
+      - run: npm install && npm start -- comparison.json | tee "$GITHUB_STEP_SUMMARY"
         working-directory: bench
+      # Goes to website/src/data/comparison.json.
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: comparison
+          path: bench/comparison.json
