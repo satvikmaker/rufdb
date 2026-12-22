@@ -53,8 +53,10 @@ fn try_replace(path: &Path, staging: &Path, text: &str, durable: bool) -> io::Re
         let _ = fs::remove_file(staging);
         return result;
     }
-    if durable {
-        sync_directory(path)?;
+    // The rename has to reach the device too. Windows has no way to flush a
+    // directory, and journals renames itself.
+    if durable && cfg!(unix) {
+        File::open(directory(path))?.sync_all()?;
     }
     Ok(())
 }
@@ -75,39 +77,24 @@ fn fill(
     Ok(())
 }
 
-#[cfg(not(windows))]
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
-    fs::rename(from, to)
-}
-
 /// Windows refuses to replace a file that a virus scanner or an indexer has
 /// open, usually for a few milliseconds. Retry for up to a second.
-#[cfg(windows)]
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
     const ACCESS_DENIED: i32 = 5;
     const SHARING_VIOLATION: i32 = 32;
 
     for _ in 0..20 {
         match fs::rename(from, to) {
-            Err(e) if matches!(e.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION)) => {
+            Err(e)
+                if cfg!(windows)
+                    && matches!(e.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION)) =>
+            {
                 std::thread::sleep(std::time::Duration::from_millis(50));
             }
             result => return result,
         }
     }
     fs::rename(from, to)
-}
-
-/// Make a rename in `path`'s directory durable.
-#[cfg(unix)]
-fn sync_directory(path: &Path) -> io::Result<()> {
-    File::open(directory(path))?.sync_all()
-}
-
-/// Windows has no way to flush a directory, and journals renames itself.
-#[cfg(not(unix))]
-fn sync_directory(_path: &Path) -> io::Result<()> {
-    Ok(())
 }
 
 /// Wait for, then hold, the lock that serializes transactions on `path`, until

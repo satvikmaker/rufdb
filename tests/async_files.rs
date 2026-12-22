@@ -1,5 +1,4 @@
 //! The async file adapters: the order, folding and abandoning of writes.
-#![cfg(feature = "async")]
 
 use std::fs;
 use std::sync::Arc;

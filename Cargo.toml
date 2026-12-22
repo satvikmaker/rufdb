@@ -4,7 +4,6 @@ version = "2.0.0"
 edition = "2024"
 # `File::lock`, which transactions are built on.
 rust-version = "1.89"
-authors = ["Satvik Jagannath"]
 description = "A small JSON database in a file you can read. Atomic writes, transactions across processes, sync and async."
 license = "MIT"
 repository = "https://github.com/satvikmaker/rufdb"
@@ -16,15 +15,14 @@ include = ["/src", "/tests", "/include", "/README.md", "/CHANGELOG.md", "/LICENS
 [package.metadata.docs.rs]
 all-features = true
 
-[lib]
-# A C library is `cargo rustc --lib --features ffi --crate-type cdylib`, so that
-# nobody else links one.
-crate-type = ["lib"]
-
 [[bin]]
 name = "rufdb"
 path = "src/bin/rufdb.rs"
 required-features = ["cli"]
+
+[[test]]
+name = "async_files"
+required-features = ["async"]
 
 [[test]]
 name = "cli"

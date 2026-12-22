@@ -31,10 +31,6 @@ impl TextFileSync {
     pub fn path(&self) -> &Path {
         &self.path
     }
-
-    pub(super) fn write_str(&self, text: &str) -> Result<(), Error> {
-        fs::replace(&self.path, text, self.durable)
-    }
 }
 
 impl SyncAdapter<String> for TextFileSync {
@@ -43,7 +39,7 @@ impl SyncAdapter<String> for TextFileSync {
     }
 
     fn write(&self, data: &String) -> Result<(), Error> {
-        self.write_str(data)
+        fs::replace(&self.path, data, self.durable)
     }
 
     fn lock(&self) -> Result<LockGuard, Error> {

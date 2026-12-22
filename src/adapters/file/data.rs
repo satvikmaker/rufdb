@@ -85,7 +85,7 @@ impl<T> SyncAdapter<T> for DataFileSync<T> {
     }
 
     fn write(&self, data: &T) -> Result<(), Error> {
-        self.file.write_str(&(self.format.stringify)(data)?)
+        self.file.write(&(self.format.stringify)(data)?)
     }
 
     fn lock(&self) -> Result<LockGuard, Error> {
