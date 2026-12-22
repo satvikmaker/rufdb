@@ -1,0 +1,43 @@
+---
+title: Several languages
+description: Share one file between JavaScript, Python, Rust, C and the shell.
+---
+
+The file is plain JSON, so any program can read it. The rufdb packages can also change it at the same time, because their [transactions](/rufdb/docs/guides/transactions/) use the same lock.
+
+```js title="server.js"
+import { JSONFilePreset } from 'rufdb'
+
+const db = await JSONFilePreset('db.json', { visits: 0 })
+await db.transaction(data => data.visits++)
+```
+
+```python title="report.py"
+import rufdb
+
+db = rufdb.open("db.json", {"visits": 0})
+print(db.data["visits"], "visits")
+
+with db.transaction() as data:
+    data["visits"] = 0
+```
+
+```sh title="deploy.sh"
+rufdb db.json set version '"2.0"'
+```
+
+`write()` and `update()` do not use the lock. A program that is not the only one to change the file should use `transaction()` for every change.
+
+## What to watch for
+
+JSON has fewer types than any of these languages, and each has its own way of dealing with that.
+
+**Large integers.** JavaScript numbers are exact up to 2<sup>53</sup> − 1. When JavaScript writes the file, a larger one is rounded, so store large IDs as strings. Python, Rust and the command line keep them.
+
+**`NaN` and infinity** are not JSON. JavaScript and Rust write `null` in their place, and Python raises a `ValueError`.
+
+**The order of keys.** Python, the C library and the command line keep it. So does JavaScript, except that keys which are whole numbers, such as `"10"`, move to the front. Rust writes structs in the order of their fields. For a `serde_json::Value` it sorts the keys, unless you turn on serde_json's [`preserve_order`](https://docs.rs/serde_json/latest/serde_json/map/index.html) feature.
+
+**Nesting.** Rust, the C library and the command line refuse files with more than 127 levels of nesting. JavaScript and Python could write one, but you would have to try.
+
+**Dates** have no JSON type. JavaScript writes a `Date` as an ISO 8601 string, and gives you back a string. Python raises a `TypeError`. Use ISO 8601 strings everywhere.

@@ -1,22 +1,33 @@
 [build-system]
-requires = ["maturin>=1.0,<2.0"]
+requires = ["maturin>=1.14,<2.0"]
 build-backend = "maturin"
 
 [project]
 name = "rufdb"
-version = "0.1.0"
-description = "A fast, file-system based JSON database written in Rust"
-license = { text = "MIT" }
-requires-python = ">=3.8"
+description = "A small JSON database in a file you can read. Atomic writes, transactions across processes."
+readme = "README.md"
+license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Satvik Jagannath" }]
+keywords = ["database", "json", "file", "embedded", "atomic", "tinydb", "lowdb"]
+requires-python = ">=3.11"
+dynamic = ["version"]
 classifiers = [
-    "Programming Language :: Rust",
-    "Programming Language :: Python :: Implementation :: CPython",
-    "Programming Language :: Python :: Implementation :: PyPy",
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
-    "License :: OSI Approved :: MIT License",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
     "Topic :: Database",
+    "Typing :: Typed",
 ]
 
+[project.urls]
+Homepage = "https://satvikmaker.github.io/rufdb/"
+Source = "https://github.com/satvikmaker/rufdb"
+Changelog = "https://github.com/satvikmaker/rufdb/blob/main/CHANGELOG.md"
+Issues = "https://github.com/satvikmaker/rufdb/issues"
+
 [tool.maturin]
-features = []
+python-source = "python"
+module-name = "rufdb._native"

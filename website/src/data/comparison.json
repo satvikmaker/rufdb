@@ -1,0 +1,51 @@
+{
+  "date": "2026-12-22",
+  "environment": "Node 24.24.0, Linux x64, 4 × AMD EPYC 9V45 96-Core Processor",
+  "databases": [
+    "rufdb",
+    "lowdb 7",
+    "lowdb 8"
+  ],
+  "rows": [
+    {
+      "label": "8 processes add 1 to a number, 100 times each",
+      "values": [
+        "800 of 800",
+        "756 of 800",
+        "406 of 800"
+      ]
+    },
+    {
+      "label": "Additions that reported success",
+      "values": [
+        "800",
+        "773",
+        "407"
+      ]
+    },
+    {
+      "label": "Permissions of a 0600 file after an update",
+      "values": [
+        "0600",
+        "0644",
+        "0600"
+      ]
+    },
+    {
+      "label": "One update among 100 records",
+      "values": [
+        "0.26 ms",
+        "0.26 ms",
+        "0.0087 ms"
+      ]
+    },
+    {
+      "label": "One update among 10,000 records",
+      "values": [
+        "4.5 ms",
+        "4.7 ms",
+        "0.0083 ms"
+      ]
+    }
+  ]
+}

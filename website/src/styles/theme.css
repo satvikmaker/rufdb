@@ -1,0 +1,61 @@
+/* Ink on cool white, and one accent: the oxide orange of the disks in the mark. */
+:root {
+  --sl-font: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
+  --sl-font-mono: 'JetBrains Mono Variable', ui-monospace, Menlo, monospace;
+
+  --sl-color-accent-low: #3a1a0a;
+  --sl-color-accent: #ff8a47;
+  --sl-color-accent-high: #ffd9c2;
+  --sl-color-white: #ffffff;
+  --sl-color-gray-1: #e9ecf2;
+  --sl-color-gray-2: #c0c6d2;
+  --sl-color-gray-3: #8b93a3;
+  --sl-color-gray-4: #565d6c;
+  --sl-color-gray-5: #333946;
+  --sl-color-gray-6: #1c202a;
+  --sl-color-black: #12141b;
+
+  --panel: #181b24;
+  --line: #2a2f3c;
+  --muted: #a3abba;
+  --written: rgb(255 138 71 / 0.16);
+}
+
+:root[data-theme='light'] {
+  --sl-color-accent-low: #ffe4d5;
+  --sl-color-accent: #c2410c;
+  --sl-color-accent-high: #6b2408;
+  --sl-color-white: #14171f;
+  --sl-color-gray-1: #1f2430;
+  --sl-color-gray-2: #333946;
+  --sl-color-gray-3: #565d6c;
+  --sl-color-gray-4: #8b93a3;
+  --sl-color-gray-5: #c0c6d2;
+  --sl-color-gray-6: #e9ecf2;
+  --sl-color-gray-7: #f4f6f9;
+  --sl-color-black: #ffffff;
+
+  --panel: #f4f6f9;
+  --line: #dde1e9;
+  --muted: #565d6c;
+  --written: rgb(232 89 12 / 0.13);
+}
+
+/* `=>` is two characters, and a reader has to type them. */
+code,
+pre {
+  font-variant-ligatures: none;
+}
+
+h1,
+h2,
+h3,
+.site-title {
+  letter-spacing: -0.02em;
+  text-wrap: balance;
+}
+
+.site-title {
+  font-weight: 700;
+  color: var(--sl-color-white);
+}

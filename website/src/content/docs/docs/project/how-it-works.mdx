@@ -1,0 +1,32 @@
+---
+title: How it works
+description: The parts of rufdb, and why they are the way they are.
+---
+
+rufdb is a small core written in Rust, and a thin package for each language on top.
+
+## Who does what
+
+**The Rust core handles files**: reading, replacing them atomically, locking, putting writes in order.
+
+**Each language handles its own JSON.** In Node.js, the data is parsed and written by V8, and in Python by the `json` module. An earlier version did that in Rust too, and took dozens of times longer to read a file than `JSON.parse` does, because every value had to be handed over one by one. Now only the text crosses the border. It also means that `db.data` is an ordinary object, and that the rules for what can be stored are the ones you know.
+
+## Writing
+
+A write goes to a new file that is then renamed over the old one, because a rename is the only change to a file that a filesystem does in one step. The name of the new file is random, and the file must not exist yet. If it could be guessed, someone else with access to the directory could put a symbolic link there, and make rufdb write somewhere else.
+
+## Waiting
+
+Async writes take a number when they are called. One is written at a time, always the newest, and everyone with a lower number shares its outcome. A write that has begun cannot be stopped, even if the program gives up on it, so the next one waits until it has really ended. Otherwise the older data could land on top of the newer.
+
+## Locking
+
+Transactions lock a second file, `.db.json.lock`, and not `db.json` itself. Every write puts a new file in the place of `db.json`, so a lock on it would be a lock on a file that is already gone.
+
+## Nesting
+
+JSON parsers call themselves for every level of nesting, and one that runs out of stack takes the whole program down. The core stops at 127 levels, which needs less than 96 KiB of stack in an optimized build. That fits on the smallest default thread stack around, the 128 KiB of musl.
+
+## Tests
+
+Every change is tested on Linux, macOS and Windows, with the oldest and newest supported versions of Node.js and Python. That includes [lowdb 7's own tests](https://github.com/satvikmaker/rufdb/blob/main/bindings/node/test/lowdb.test.js), several processes changing one file, writes abandoned halfway, a C program under valgrind, and every example on this site.

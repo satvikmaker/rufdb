@@ -1,39 +1,61 @@
 [package]
 name = "rufdb"
-version = "0.1.0"
-edition = "2021"
-authors = ["rufdb contributors"]
-description = "A small, fast, file-system based JSON database for Rust — inspired by lowdb, written in pure Rust"
+version = "2.0.0"
+edition = "2024"
+# `File::lock`, which transactions are built on.
+rust-version = "1.89"
+description = "A small JSON database in a file you can read. Atomic writes, transactions across processes, sync and async."
 license = "MIT"
-repository = "https://github.com/plandex-ai/rufdb"
+repository = "https://github.com/satvikmaker/rufdb"
+homepage = "https://satvikmaker.github.io/rufdb/"
 keywords = ["database", "json", "file", "lowdb", "embedded"]
 categories = ["database-implementations", "filesystem"]
+include = ["/src", "/tests", "/include", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
-[lib]
-name = "rufdb"
-path = "src/lib.rs"
-# Only "lib" by default. Build with --features ffi for cdylib/staticlib:
-#   cargo build --release --features ffi
-# The cdylib/staticlib outputs are produced by the bindings/ sub-crates
-# (bindings/node and bindings/python) which set their own crate-type.
+[package.metadata.docs.rs]
+all-features = true
 
 [[bin]]
 name = "rufdb"
-path = "src/bin/cli.rs"
+required-features = ["cli"]
 
-[dependencies]
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
-tokio = { version = "1", features = ["full"], optional = true }
-thiserror = "2"
+[[test]]
+name = "async_files"
+required-features = ["async"]
 
-[dev-dependencies]
-tokio = { version = "1", features = ["full"] }
-tempfile = "3"
-serde = { version = "1", features = ["derive"] }
+[[test]]
+name = "cli"
+required-features = ["cli"]
+
+[[test]]
+name = "ffi"
+required-features = ["ffi"]
+
+[lints.rust]
+missing_debug_implementations = "warn"
 
 [features]
 default = ["async"]
-async = ["tokio"]
-ffi = []
-wasm = []
+async = ["dep:tokio"]
+# These two build finished programs and libraries, which edit files they did not
+# write, so they keep the order of keys and every digit of numbers. For library
+# users that is their own choice: it applies to every crate in the build.
+cli = ["serde_json/preserve_order", "serde_json/arbitrary_precision"]
+ffi = ["serde_json/preserve_order", "serde_json/arbitrary_precision"]
+
+[dependencies]
+serde = "1.0.230"
+# The default float parser is faster, but can be off by the last bit.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+tokio = { version = "1.55.0", features = ["rt", "sync"], optional = true }
+
+[dev-dependencies]
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "time"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

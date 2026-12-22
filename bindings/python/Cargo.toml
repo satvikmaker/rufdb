@@ -1,16 +1,21 @@
 [package]
 name = "rufdb-python"
-version = "0.1.0"
-edition = "2021"
-description = "Python bindings for rufdb — a fast, file-system based JSON database"
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.89"
 license = "MIT"
+publish = false
 
 [lib]
-name = "rufdb_py"
+name = "_native"
 crate-type = ["cdylib"]
 
 [dependencies]
-pyo3 = { version = "0.23", features = ["extension-module"] }
+# One wheel per platform covers every CPython from 3.11.
+pyo3 = { version = "0.30.1", features = ["abi3-py311"] }
 rufdb = { path = "../..", default-features = false }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

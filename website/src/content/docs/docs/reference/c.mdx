@@ -1,0 +1,71 @@
+---
+title: C
+description: The rufdb C library.
+---
+
+The C library works with JSON text. Use it from C and C++, or from any language that can call a C library.
+
+## Build
+
+Clone the [repository](https://github.com/satvikmaker/rufdb), and with Rust 1.89 or newer:
+
+```sh
+cargo rustc --release --lib --features ffi --crate-type cdylib
+```
+
+That makes `target/release/librufdb.so`, `librufdb.dylib` or `rufdb.dll`. Use `--crate-type staticlib` for a static library. The header is `include/rufdb.h`.
+
+## Use
+
+```c title="example.c"
+#include <stdio.h>
+
+#include "rufdb.h"
+
+int main(void) {
+    rufdb_db *db = rufdb_open("db.json", "{\"posts\": []}");
+    if (!db) {
+        fprintf(stderr, "%s\n", rufdb_last_error());
+        return 1;
+    }
+
+    if (rufdb_patch(db, "{\"theme\": \"dark\"}") != RUFDB_OK) {
+        fprintf(stderr, "%s\n", rufdb_last_error());
+    }
+
+    char *json = rufdb_get_data(db);
+    puts(json);
+    rufdb_free_string(json);
+
+    rufdb_close(db);
+    return 0;
+}
+```
+
+```sh
+cc example.c -Iinclude -Ltarget/release -lrufdb -o example
+```
+
+## Functions
+
+| Function | |
+|---|---|
+| `rufdb_open(path, default_json)` | Load a file, or start from the default if there is none. `NULL` on failure. |
+| `rufdb_close(db)` | Release the database. |
+| `rufdb_patch(db, patch_json)` | Load the file, apply a [JSON Merge Patch](https://datatracker.ietf.org/doc/html/rfc7396) and write it, as one [transaction](/rufdb/docs/guides/transactions/). |
+| `rufdb_get_data(db)` | The data as JSON. Release it with `rufdb_free_string`. `NULL` on failure. |
+| `rufdb_set_data(db, json)` | Replace the data in memory. |
+| `rufdb_write(db)` | Write the data to the file. |
+| `rufdb_read(db)` | Load the file again. |
+| `rufdb_free_string(string)` | Release a string from `rufdb_get_data`. |
+| `rufdb_last_error()` | Why the last call on this thread failed, or `NULL` if it did not. Do not free it. |
+
+In a merge patch, `null` deletes a key, objects are merged, and everything else, arrays included, replaces what was there.
+
+## Rules
+
+- Text is UTF-8 and ends with a NUL.
+- Functions that return `int32_t` return `RUFDB_OK`, which is 0, or a negative error.
+- Use a `rufdb_db` from one thread at a time. Open the file once per thread if you need it in several.
+- Release a string from `rufdb_get_data` with its length unchanged. Copy it if you want to edit it.
+- `rufdb_free_string(NULL)` and `rufdb_close(NULL)` do nothing.

@@ -1,0 +1,36 @@
+---
+import comparison from '../data/comparison.json'
+
+const day = new Date(comparison.date).toLocaleDateString('en-GB', { dateStyle: 'long', timeZone: 'UTC' })
+---
+
+<table>
+  <thead>
+    <tr>
+      <th></th>
+      {comparison.databases.map(name => <th scope="col">{name}</th>)}
+    </tr>
+  </thead>
+  <tbody>
+    {
+      comparison.rows.map(({ label, values }) => (
+        <tr>
+          <th scope="row">{label}</th>
+          {values.map(value => <td>{value}</td>)}
+        </tr>
+      ))
+    }
+  </tbody>
+</table>
+
+<p>
+  Measured on {day} on a GitHub Actions runner ({comparison.environment}), with lowdb 7.0.1 and 8.0.3.
+</p>
+
+<style>
+  @media (min-width: 30rem) {
+    td {
+      white-space: nowrap;
+    }
+  }
+</style>

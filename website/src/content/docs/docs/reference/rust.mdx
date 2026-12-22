@@ -1,0 +1,100 @@
+---
+title: Rust
+description: An overview of the rufdb crate. The details are on docs.rs.
+---
+
+```sh
+cargo add rufdb
+```
+
+Rust 1.89 or newer. This page is an overview; every item is documented on [docs.rs](https://docs.rs/rufdb).
+
+## Open a file
+
+`rufdb::open(path, default)` returns a `LowSync`, and `rufdb::open_async` a `Low`. If the file does not exist, `data` is the default, and the first write creates it. The data can be any type that implements serde's `Serialize` and `DeserializeOwned`, or a `serde_json::Value`.
+
+```rust
+fn main() -> Result<(), rufdb::Error> {
+    let mut db = rufdb::open("visits.json", 0_u64)?;
+    db.update(|visits| *visits += 1)?;
+    println!("visit number {}", db.data);
+    Ok(())
+}
+```
+
+```rust
+#[tokio::main]
+async fn main() -> Result<(), rufdb::Error> {
+    let mut db = rufdb::open_async("visits.json", 0_u64).await?;
+    db.update(|visits| *visits += 1).await?;
+    Ok(())
+}
+```
+
+To keep a database in a struct, name its type `LowSync<T>`, or `Low<T>` if it is async:
+
+```rust
+struct App {
+    visits: rufdb::LowSync<u64>,
+}
+
+# fn main() -> Result<(), rufdb::Error> {
+let app = App { visits: rufdb::open("visits.json", 0)? };
+# Ok(())
+# }
+```
+
+## `LowSync` and `Low`
+
+| | |
+|---|---|
+| `new(adapter, default)` | Pair an [adapter](#adapters) with data. Loads nothing. |
+| `data` | The data. Change it as you like; nothing is stored until you call a method. |
+| `read()` | Load what is stored. If there is nothing yet, `data` stays. |
+| `write()` | Store `data`. |
+| `update(f)` | Call `f(&mut data)`, then `write()`. If that fails, the change stays in `data`. |
+| `transaction(f)` | [Read, change and write in one step](/rufdb/docs/guides/transactions/). `f` returns a `Result`; on `Err`, nothing changes. Needs `T: Clone`. |
+| `adapter` | The adapter. |
+
+The methods of `Low` are async.
+
+## Adapters
+
+| Sync | Async | Stores |
+|---|---|---|
+| `JsonFileSync<T>` | `JsonFile<T>` | JSON, indented by two spaces |
+| `DataFileSync<T>` | `DataFile<T>` | [Any text format](/rufdb/docs/guides/other-formats/) |
+| `TextFileSync` | `TextFile` | A `String` |
+| `MemorySync<T>` | `Memory<T>` | A copy of the data, in memory |
+| `WebStorage<T, S>` | | JSON under one key of a key-value store, such as the browser's |
+
+They are in `rufdb::adapters`. The file adapters have `.durable()`, for writes that [survive a power cut](/rufdb/docs/guides/safe-writes/#power-cuts). The async ones need a Tokio runtime.
+
+To write your own, implement `SyncAdapter<T>` or `Adapter<T>`.
+
+## Errors
+
+Everything returns `rufdb::Error`:
+
+| Variant | Meaning |
+|---|---|
+| `Io { op, path, source }` | The file could not be read, written or locked. `path` can also be its directory, its lock file or its temporary file |
+| `Json { path, source }` | The file is not valid JSON, or does not fit the type |
+| `DepthLimit { path }` | The data has more than 127 levels of nesting |
+| `Custom(source)` | An error from your own closure or adapter, made with `Error::custom` |
+
+`error.path()` and `error.io_kind()` answer the usual questions, and `source()` gives the original error.
+
+## Merge patches
+
+`rufdb::json_merge_patch(&mut value, &patch)` applies a [JSON Merge Patch](https://datatracker.ietf.org/doc/html/rfc7396) to a `serde_json::Value`.
+
+## Features
+
+| Feature | Default | |
+|---|---|---|
+| `async` | yes | `open_async` and the async file adapters, with Tokio |
+| `cli` | | The `rufdb` command |
+| `ffi` | | The [C library](/rufdb/docs/reference/c/) |
+
+Without `async` the only dependencies are `serde` and `serde_json`, and the crate builds for `wasm32-unknown-unknown`.

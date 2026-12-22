@@ -1,19 +1,26 @@
 [package]
 name = "rufdb-node"
-version = "0.1.0"
-edition = "2021"
-description = "Node.js bindings for rufdb — a fast, file-system based JSON database"
+version = "2.0.0"
+edition = "2024"
+rust-version = "1.89"
 license = "MIT"
+publish = false
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-napi = { version = "2", features = ["napi6", "serde-json"] }
-napi-derive = "2"
-rufdb = { path = "../..", default-features = false }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+napi = { version = "3.18.0", default-features = false, features = ["tokio_rt"] }
+napi-derive = "3.9.0"
+rufdb = { path = "../.." }
+
+[target.'cfg(unix)'.dependencies]
+libc = "0.2"
 
 [build-dependencies]
-napi-build = "2"
+napi-build = "2.8.0"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

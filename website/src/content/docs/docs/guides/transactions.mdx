@@ -1,0 +1,97 @@
+---
+title: Transactions
+description: Change a file from several places without losing anything.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components'
+
+Every change to a file has three steps: read it, change the data, write it. When two programs do that at the same time, both read the same data, and the one that writes last overwrites the other's change.
+
+A transaction makes the three steps one. While it runs, every other transaction on the file waits.
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFilePreset } from 'rufdb'
+
+const db = await JSONFilePreset('stock.json', { left: 10 })
+
+const left = await db.transaction(data => {
+  if (data.left === 0) throw new Error('sold out')
+  return --data.left
+})
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+import rufdb
+
+db = rufdb.open("stock.json", {"left": 10})
+
+with db.transaction() as data:
+    if data["left"] == 0:
+        raise ValueError("sold out")
+    data["left"] -= 1
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+# fn main() -> Result<(), rufdb::Error> {
+let mut db = rufdb::open("stock.json", 10_u32)?;
+
+let left = db.transaction(|left| {
+    *left = left.checked_sub(1).ok_or_else(|| rufdb::Error::custom("sold out"))?;
+    Ok(*left)
+})?;
+# Ok(())
+# }
+```
+
+</TabItem>
+<TabItem label="Shell">
+
+```sh
+# Every command that changes the file is a transaction.
+rufdb stock.json patch '{"left": 9}'
+```
+
+</TabItem>
+</Tabs>
+
+## What it does
+
+1. Waits for its turn, and takes the lock.
+2. Reads the file **again**, so you get what is there now and not what your program loaded earlier.
+3. Runs your function on that.
+4. Writes the result, and lets go of the lock.
+
+If your function fails, or the write does, nothing changes: not the file, and not `db.data`.
+
+Changes you made to `db.data` earlier and did not write are gone after a successful transaction, because it starts from the file.
+
+## Everyone has to use one
+
+The lock only keeps other **transactions** out. A plain `write()` or `update()` does not look at it, and neither does an editor. If more than one program changes a file, all of them should use transactions for every change.
+
+Programs that only read need nothing. They always see a whole file.
+
+## Keep them short
+
+Others wait while yours runs. Do the slow things first, such as a network request, and then start the transaction. Do not start one inside another on the same file: the inner one waits for the outer one forever.
+
+If a program is killed during a transaction, the system releases its lock.
+
+## The lock file
+
+The lock is on a small file next to yours: `.db.json.lock` for `db.json`. It appears with the first transaction and stays. Leave it alone while programs are running, and keep it out of version control:
+
+```txt title=".gitignore"
+.*.lock
+```
+
+File locks do not work reliably on network filesystems.

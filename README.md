@@ -1,0 +1,174 @@
+<div align="center">
+
+<img src="website/public/logo.svg" alt="" width="72" height="72">
+
+# rufdb
+
+**A JSON file you can trust with your data.**
+
+[![npm](https://img.shields.io/npm/v/rufdb?color=c2410c&label=npm)](https://www.npmjs.com/package/rufdb)
+[![PyPI](https://img.shields.io/pypi/v/rufdb?color=c2410c&label=PyPI)](https://pypi.org/project/rufdb/)
+[![crates.io](https://img.shields.io/crates/v/rufdb?color=c2410c&label=crates.io)](https://crates.io/crates/rufdb)
+[![CI](https://img.shields.io/github/actions/workflow/status/satvikmaker/rufdb/ci.yml?branch=main&label=CI)](https://github.com/satvikmaker/rufdb/actions/workflows/ci.yml)
+[![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
+
+[Documentation](https://satvikmaker.github.io/rufdb/docs/) · [Quick start](https://satvikmaker.github.io/rufdb/docs/quick-start/) · [Coming from lowdb](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) · [Comparison](#how-it-compares) · [Roadmap](ROADMAP.md)
+
+</div>
+
+---
+
+rufdb keeps your app's data in a plain `db.json`. You change it as an ordinary object, and it is written back safely: a crash never leaves half a file, and several programs can change it at once without losing each other's work.
+
+It is written in Rust, with packages for **JavaScript**, **Python** and **Rust**, a **C** library and a **command-line** tool. In JavaScript it has the API of [lowdb](https://github.com/typicode/lowdb) 7, and passes lowdb 7's own tests.
+
+## Quick look
+
+**JavaScript**: `npm install rufdb`
+
+```js
+import { JSONFilePreset } from 'rufdb'
+
+const db = await JSONFilePreset('db.json', { posts: [] })
+
+await db.update(({ posts }) => posts.push({ title: 'Hello', views: 0 }))
+
+const popular = db.data.posts.filter(post => post.views > 100)
+```
+
+**Python**: `pip install rufdb`
+
+```python
+import rufdb
+
+db = rufdb.open("db.json", {"posts": []})
+
+db.data["posts"].append({"title": "Hello", "views": 0})
+db.write()
+
+popular = [post for post in db.data["posts"] if post["views"] > 100]
+```
+
+**Rust**: `cargo add rufdb`
+
+```rust
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize)]
+struct Post {
+    title: String,
+    views: u32,
+}
+
+fn main() -> Result<(), rufdb::Error> {
+    let mut db = rufdb::open("db.json", Vec::<Post>::new())?;
+
+    db.update(|posts| posts.push(Post { title: "Hello".into(), views: 0 }))?;
+
+    let popular = db.data.iter().filter(|post| post.views > 100);
+    Ok(())
+}
+```
+
+**Shell**: `cargo install rufdb --features cli`
+
+```console
+$ rufdb db.json init '{"posts": []}'
+$ rufdb db.json set posts.0 '{"title": "Hello", "views": 0}'
+$ rufdb db.json get posts.0.title
+"Hello"
+```
+
+## Why rufdb
+
+- **A write lands whole or not at all.** New contents go to a private file that then replaces the old one in a single step. Kill the program at any point, and `db.json` is still valid. With `durable`, it also survives a power cut.
+- **Several programs can share a file.** A transaction reads, changes and writes as one step, and others wait for it. That holds between threads, processes and languages: a Node.js server, a Python script and a shell command can all edit one file.
+- **The file stays yours.** It is indented JSON. Open it in an editor, commit it, read it with `jq`. rufdb keeps the permissions you gave it.
+- **There is nothing to run or learn.** No server, no schema, no query language. Your data is an object, a dict or a struct.
+
+### Transactions
+
+```js
+import { JSONFilePreset } from 'rufdb'
+
+const db = await JSONFilePreset('stock.json', { left: 10 })
+
+await db.transaction(data => {
+  if (data.left === 0) throw new Error('sold out') // nothing is written
+  data.left--
+})
+```
+
+```python
+import rufdb
+
+db = rufdb.open("stock.json", {"left": 10})
+
+with db.transaction() as data:
+    if data["left"] == 0:
+        raise ValueError("sold out")  # nothing is written
+    data["left"] -= 1
+```
+
+The data in a transaction is what is in the file at that moment, not what your program loaded earlier. More in the [guide](https://satvikmaker.github.io/rufdb/docs/guides/transactions/).
+
+## How it compares
+
+Measured on **22 December 2026** on a GitHub Actions runner (Node 24.24.0, Linux x64, 4 × AMD EPYC 9V45 96-Core Processor), with lowdb 7.0.1 and 8.0.3:
+
+| | rufdb 2.0 | lowdb 7 | lowdb 8 |
+|---|---|---|---|
+| 8 processes add 1 to a number, 100 times each | **800 of 800** | 756 of 800 | 406 of 800 |
+| Additions that reported success | **800** | 773 | 407 |
+| Permissions of a 0600 file after an update | **0600** | 0644 | **0600** |
+| One update among 100 records | 0.26 ms | 0.26 ms | **0.0087 ms** |
+| One update among 10,000 records | 4.5 ms | 4.7 ms | **0.0083 ms** |
+
+**lowdb 7** is where the API comes from. It is a fine library for one process, and rufdb reads and writes the same files.
+
+**lowdb 8** is a new design: a `.jsonl` log that every update adds a line to, for one process at a time. It is by far the fastest at updates. When another process has changed the file it reports an error and stops, which is what the first two rows show. It has no adapters, presets or async API. If one process owns your data and changes it often, use it.
+
+**SQLite** is what to use for more than a few megabytes, many writes per second, or queries that need an index. rufdb holds all of the data in memory and writes the whole file every time.
+
+The [comparison page](https://satvikmaker.github.io/rufdb/docs/project/comparison/) says how this was measured and how to repeat it.
+
+## Coming from lowdb
+
+Change the import. Your code and your `db.json` stay as they are.
+
+```diff
+- import { JSONFilePreset } from 'lowdb/node'
++ import { JSONFilePreset } from 'rufdb/node'
+```
+
+The [guide](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) lists the few differences.
+
+## Packages
+
+| | Install | Needs | Reference |
+|---|---|---|---|
+| **JavaScript** | `npm install rufdb` | Node.js 22.12 | [Docs](https://satvikmaker.github.io/rufdb/docs/reference/javascript/) |
+| **Python** | `pip install rufdb` | Python 3.11 | [Docs](https://satvikmaker.github.io/rufdb/docs/reference/python/) |
+| **Rust** | `cargo add rufdb` | Rust 1.89 | [Docs](https://satvikmaker.github.io/rufdb/docs/reference/rust/), [docs.rs](https://docs.rs/rufdb) |
+| **Command line** | `cargo install rufdb --features cli` | Rust 1.89 | [Docs](https://satvikmaker.github.io/rufdb/docs/reference/cli/) |
+| **C** | Build from source | Rust 1.89 | [Docs](https://satvikmaker.github.io/rufdb/docs/reference/c/) |
+
+The JavaScript and Python packages come compiled for Linux (glibc and musl), macOS and Windows, on x64 and arm64. They have no dependencies, and include types.
+
+## Stability
+
+rufdb follows [semantic versioning](https://semver.org). Every change is tested on Linux, macOS and Windows, with the oldest and newest supported Node.js and Python, and every example in this README and the documentation is run. What changed in each version is in the [changelog](CHANGELOG.md).
+
+## Contributing
+
+Bug reports, ideas and pull requests are welcome: see [CONTRIBUTING.md](CONTRIBUTING.md). Report vulnerabilities [privately](SECURITY.md).
+
+## Author
+
+rufdb is built and maintained by **Satvik Jagannath** ([satvikmaker](https://github.com/satvikmaker) on GitHub).
+
+The API is the work of [typicode](https://github.com/typicode), who made lowdb.
+
+## License
+
+MIT © Satvik Jagannath and rufdb contributors

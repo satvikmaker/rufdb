@@ -1,0 +1,51 @@
+---
+title: Coming from lowdb
+description: rufdb has the API of lowdb 7. What to change, and what is different.
+---
+
+The JavaScript package has the API of lowdb 7. It reads the `db.json` you have, and writes it the way lowdb does.
+
+## Change the imports
+
+```sh
+npm uninstall lowdb
+npm install rufdb
+```
+
+Replace `lowdb` with `rufdb` in every import. The rest of your code stays as it is.
+
+```diff lang="js"
+- import { Low } from 'lowdb'
+- import { JSONFile, JSONFilePreset } from 'lowdb/node'
++ import { Low } from 'rufdb'
++ import { JSONFile, JSONFilePreset } from 'rufdb/node'
+```
+
+`Low`, `LowSync`, `JSONFilePreset`, `JSONFileSyncPreset`, `JSONFile`, `JSONFileSync`, `TextFile`, `TextFileSync`, `DataFile`, `DataFileSync`, `Memory` and `MemorySync` are all there, with the same arguments and types. Your own adapters work too. rufdb runs lowdb 7.0.1's own tests for them on every change, on Linux, macOS and Windows.
+
+`lowdb/browser` has no counterpart: rufdb is a native addon and does not run in a browser.
+
+## What you gain
+
+- [Transactions](/rufdb/docs/guides/transactions/), so that several processes can change one file.
+- Writes that cannot get in each other's way. lowdb 7 writes every version of `db.json` to the same `.db.json.tmp` first, so two processes writing at once can fail, or leave half a file.
+- A [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts) option.
+- The same file from [Python, Rust, C and the shell](/rufdb/docs/guides/several-languages/).
+
+## What is different
+
+| | lowdb 7 | rufdb |
+|---|---|---|
+| `0`, `""` and `false` as the whole data | Not written, and ignored when read | Written and read like any other data |
+| `db.update()` with an async function | Writes without waiting for it | Waits for it, then writes |
+| A file with permissions of its own, such as `0600` | Goes back to the default on the first write | Keeps them |
+| A directory that does not exist | An error | Is created |
+| `Memory` | Keeps your object, so changing `db.data` changes what is stored | Keeps a copy |
+| A file that is not valid UTF-8 | Bad bytes are replaced, and written back that way | An error |
+| Invalid JSON | A `SyntaxError` | A `SyntaxError` that names the file |
+
+## What about lowdb 8?
+
+lowdb 8 is a new design. It keeps the data in a `.jsonl` file, as a log that every update adds a line to. That makes updates much faster, and they cannot be forgotten, since the data can only be changed through `update`. In exchange, one process may open the file at a time, and adapters, presets and the async API are gone.
+
+If one process owns the data and changes it often, lowdb 8 is a good choice. If you want a plain JSON file, more than one process, or the code you already have, stay with the lowdb 7 API and use rufdb. The [comparison](/rufdb/docs/project/comparison/) has measurements of all three.

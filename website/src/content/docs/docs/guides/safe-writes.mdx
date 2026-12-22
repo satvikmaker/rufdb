@@ -1,0 +1,74 @@
+---
+title: Safe writes
+description: What happens when you write, and what can and cannot go wrong.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components'
+
+## How a write works
+
+rufdb never changes your file in place. It
+
+1. writes the new contents to a new file in the same directory, with a random name that starts with a dot and ends in `.tmp`,
+2. gives that the permissions of the old file,
+3. renames it to your file's name, which replaces the old one in a single step.
+
+A program that reads the file at any moment gets all of the old contents or all of the new. If yours is killed halfway, the old file is still there, untouched. At worst a `.tmp` file is left behind, which you can delete.
+
+If something fails, such as a full disk, you get an error and the old file.
+
+## Power cuts
+
+When a write returns, the operating system has the data, but it may not be on the disk yet. If the machine loses power in the next few seconds, the last writes can be missing, and on some filesystems the file can be damaged.
+
+With `durable`, a write returns only when the data is on the disk:
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFilePreset } from 'rufdb'
+
+const db = await JSONFilePreset('db.json', { orders: [] }, { durable: true })
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+import rufdb
+
+db = rufdb.open("db.json", {"orders": []}, durable=True)
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use rufdb::LowSync;
+use rufdb::adapters::JsonFileSync;
+
+# fn main() -> Result<(), rufdb::Error> {
+let mut db = LowSync::new(JsonFileSync::new("db.json").durable(), Vec::<String>::new());
+db.read()?;
+# Ok(())
+# }
+```
+
+</TabItem>
+</Tabs>
+
+It costs a few milliseconds per write, or more, depending on the device. That is why it is off unless you ask.
+
+## Many writes at once
+
+In JavaScript, and in Rust with `open_async`, you can start a write before the last one has finished. They are written one at a time, in the order you called them. While one is in progress the others wait, and then only the newest is written, since it replaces the rest anyway.
+
+Every call gets an honest answer. When it succeeds, your data, or newer data, is in the file. When the write that stood in for yours fails, yours fails too.
+
+## Good to know
+
+- **Symbolic links** are replaced by a regular file. What the link pointed to is not changed.
+- **Missing directories** are created.
+- **Permissions** of an existing file are kept. On Unix, the temporary file can be read by nobody else until it has them.
+- **Windows** does not let a file be replaced while another program has it open, which virus scanners do for a moment. rufdb tries again for up to a second.

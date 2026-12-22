@@ -1,22 +1,70 @@
 {
-  "name": "@rufdb/node",
-  "version": "0.1.0",
-  "description": "Node.js bindings for rufdb — a fast, file-system based JSON database written in Rust",
-  "main": "index.js",
-  "types": "index.d.ts",
+  "name": "rufdb",
+  "version": "2.0.0",
+  "description": "The lowdb 7 API on a Rust engine: a small, typed JSON database in a file you can read. Atomic writes, transactions across processes.",
+  "keywords": [
+    "lowdb",
+    "json",
+    "database",
+    "db",
+    "local",
+    "embedded",
+    "electron",
+    "file",
+    "atomic",
+    "rust"
+  ],
+  "homepage": "https://satvikmaker.github.io/rufdb/",
+  "bugs": "https://github.com/satvikmaker/rufdb/issues",
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/satvikmaker/rufdb.git",
+    "directory": "bindings/node"
+  },
   "license": "MIT",
-  "keywords": ["database", "json", "file", "lowdb", "rust", "native", "napi"],
+  "author": "Satvik Jagannath",
+  "type": "module",
+  "exports": {
+    ".": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    },
+    "./node": {
+      "types": "./index.d.ts",
+      "default": "./index.js"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "native.cjs",
+    "*.node"
+  ],
+  "engines": {
+    "node": ">=22.12"
+  },
   "scripts": {
-    "build": "napi build --release",
-    "build:debug": "napi build"
+    "build": "napi build --platform --release --js native.cjs --no-root-dts",
+    "test": "node --test \"test/*.test.js\"",
+    "typecheck": "tsc --noEmit --module nodenext --target es2023 --types node test/types.ts"
   },
   "devDependencies": {
-    "@napi-rs/cli": "^2.0.0"
+    "@napi-rs/cli": "^3.13.0",
+    "@types/node": "^22.0.0",
+    "lodash": "^4.17.21",
+    "typescript": "^7.0.2"
   },
   "napi": {
-    "name": "rufdb-node",
-    "triples": {
-      "defaults": true
-    }
+    "binaryName": "rufdb",
+    "targets": [
+      "aarch64-apple-darwin",
+      "x86_64-apple-darwin",
+      "aarch64-unknown-linux-gnu",
+      "aarch64-unknown-linux-musl",
+      "x86_64-unknown-linux-gnu",
+      "x86_64-unknown-linux-musl",
+      "aarch64-pc-windows-msvc",
+      "x86_64-pc-windows-msvc"
+    ]
   }
 }

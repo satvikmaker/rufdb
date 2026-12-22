@@ -1,0 +1,101 @@
+---
+title: Python
+description: Everything in the rufdb Python package.
+---
+
+```sh
+pip install rufdb
+```
+
+For CPython 3.11 or newer, on Linux (glibc and musl), macOS and Windows, on x86-64 and ARM64. The package has no dependencies, and includes type hints.
+
+## `rufdb.open(path, default, *, durable=False)`
+
+Opens a JSON file, and returns a [`Database`](#database). If the file does not exist, `db.data` is `default`, and the first write creates it.
+
+```python
+from typing import TypedDict
+
+import rufdb
+
+
+class Data(TypedDict):
+    posts: list[str]
+
+
+empty: Data = {"posts": []}
+db = rufdb.open("db.json", empty)
+```
+
+`path` is a string or a `pathlib.Path`. `durable` makes writes [survive a power cut](/rufdb/docs/guides/safe-writes/#power-cuts).
+
+## `Database`
+
+### `db.data`
+
+The data, made of ordinary dicts, lists, strings, numbers, booleans and `None`. Read it and change it, or assign something new. Nothing is stored until you call one of the methods below.
+
+### `db.read()`
+
+Loads the file into `db.data`, in place of what was there. If there is no file yet, `db.data` stays as it is.
+
+### `db.write()`
+
+Writes `db.data` to the file.
+
+### `db.update(change)`
+
+Calls `change(db.data)`, then `db.write()`.
+
+```python
+import rufdb
+
+db = rufdb.open("db.json", {"posts": []})
+db.update(lambda data: data["posts"].append("Hello"))
+```
+
+### `db.transaction()`
+
+A context manager that reads, changes and writes in one step. The block gets the data as it is in the file now. If the block raises, or the write fails, nothing changes. See [Transactions](/rufdb/docs/guides/transactions/).
+
+```python
+import rufdb
+
+db = rufdb.open("db.json", {"visits": 0})
+with db.transaction() as data:
+    data["visits"] += 1
+```
+
+Change `data` in the block; assigning to the name has no effect.
+
+## Errors
+
+| Problem | Exception |
+|---|---|
+| The file cannot be read, written or locked | `OSError`, or the subclass for the problem, such as `PermissionError`, with `errno` and `filename` |
+| The file is not valid JSON | `json.JSONDecodeError`, a `ValueError`, with a note that names the file |
+| The file is not valid UTF-8 | `ValueError` |
+| The data cannot be turned into JSON | `TypeError` or `ValueError`, from `json.dumps` |
+
+A missing file is not an error.
+
+## Threads and asyncio
+
+A `Database` is as safe to share between threads as the dict inside it. For changes from several threads, give each its own `Database` and use transactions.
+
+rufdb releases the GIL while it works with the file. In asyncio, run writes in a thread:
+
+```python
+import asyncio
+
+import rufdb
+
+
+async def main():
+    db = rufdb.open("db.json", {"visits": 0})
+    db.data["visits"] += 1
+    await asyncio.to_thread(db.write)
+
+
+asyncio.run(main())
+```

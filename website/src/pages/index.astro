@@ -1,0 +1,290 @@
+---
+import { Code, TabItem, Tabs } from '@astrojs/starlight/components'
+import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
+
+import OneFile from '../components/OneFile.astro'
+import Results from '../components/Results.astro'
+
+const url = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${path}`
+const repository = 'https://github.com/satvikmaker/rufdb'
+
+const javascript = `import { JSONFilePreset } from 'rufdb'
+
+const db = await JSONFilePreset('db.json', { posts: [] })
+
+await db.update(({ posts }) => posts.push({ title: 'Hello', views: 0 }))
+
+const popular = db.data.posts.filter(post => post.views > 100)`
+
+const python = `import rufdb
+
+db = rufdb.open("db.json", {"posts": []})
+
+db.data["posts"].append({"title": "Hello", "views": 0})
+db.write()
+
+popular = [post for post in db.data["posts"] if post["views"] > 100]`
+
+const rust = `use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Default)]
+struct Data { posts: Vec<Post> }
+
+#[derive(Serialize, Deserialize)]
+struct Post { title: String, views: u32 }
+
+let mut db = rufdb::open("db.json", Data::default())?;
+
+db.update(|data| data.posts.push(Post { title: "Hello".into(), views: 0 }))?;
+
+let popular = db.data.posts.iter().filter(|post| post.views > 100);`
+
+const shell = `rufdb db.json init '{"posts": []}'
+rufdb db.json set posts.0 '{"title": "Hello", "views": 0}'
+rufdb db.json get posts.0.title`
+
+const c = `rufdb_db *db = rufdb_open("db.json", "{\\"posts\\": []}");
+
+rufdb_patch(db, "{\\"theme\\": \\"dark\\"}");
+
+char *json = rufdb_get_data(db);
+puts(json);
+
+rufdb_free_string(json);
+rufdb_close(db);`
+
+const languages = [
+  { label: 'JavaScript', install: 'npm install rufdb', code: javascript, lang: 'js', href: 'docs/reference/javascript/' },
+  { label: 'Python', install: 'pip install rufdb', code: python, lang: 'python', href: 'docs/reference/python/' },
+  { label: 'Rust', install: 'cargo add rufdb', code: rust, lang: 'rust', href: 'docs/reference/rust/' },
+  { label: 'Shell', install: 'cargo install rufdb --features cli', code: shell, lang: 'sh', href: 'docs/reference/cli/' },
+  { label: 'C', install: 'cargo rustc --release --lib --features ffi --crate-type cdylib', code: c, lang: 'c', href: 'docs/reference/c/' }
+]
+
+const promises = [
+  {
+    title: 'A write lands whole or not at all',
+    body: 'New contents go to a private file that then takes the place of the old one. Kill the program at any point and the file is still valid JSON.',
+    href: 'docs/guides/safe-writes/'
+  },
+  {
+    title: 'Two programs can share a file',
+    body: 'A transaction reads, changes and writes as one step. A web server, a cron job and a shell script can all edit db.json without losing each other’s changes.',
+    href: 'docs/guides/transactions/'
+  },
+  {
+    title: 'The file stays yours',
+    body: 'It is indented JSON. Open it in an editor, diff it in git, read it with jq, load it with any language. Its permissions stay the way you set them.',
+    href: 'docs/guides/several-languages/'
+  },
+  {
+    title: 'There is nothing to learn or run',
+    body: 'No server, no schema, no query language. Your data is an ordinary object, list or struct, and you change it like one.',
+    href: 'docs/quick-start/'
+  }
+]
+---
+
+<StarlightPage
+  frontmatter={{
+    title: 'A JSON file you can trust with your data',
+    description:
+      'rufdb is a small JSON database in a file you can read. Atomic writes and transactions, from JavaScript, Python, Rust, C and the shell. It has the API of lowdb 7.',
+    template: 'splash',
+    hero: { title: 'A JSON file you can trust with your data', actions: [] },
+    head: [{ tag: 'title', content: 'rufdb: a JSON file you can trust with your data' }]
+  }}
+>
+  <div class="home not-content">
+    <section class="opening">
+      <div>
+        <h1>A JSON file you can trust with your data</h1>
+        <p class="lede">
+          rufdb keeps your app’s data in a plain <code>db.json</code>. Writes are atomic, several
+          programs can change the file at once, and the API is the one you know from lowdb 7.
+        </p>
+        <p class="actions">
+          <a class="primary" href={url('docs/quick-start/')}>Get started</a>
+          <a href={url('docs/from-lowdb/')}>Coming from lowdb</a>
+          <a href={repository}>GitHub</a>
+        </p>
+      </div>
+      <OneFile />
+    </section>
+
+    <section>
+      <h2>Pick your language</h2>
+      <p>They all read and write the same file, through the same Rust core.</p>
+      <Tabs syncKey="language">
+        {
+          languages.map(({ label, install, code, lang, href }) => (
+            <TabItem label={label}>
+              <Code code={install} lang="sh" frame="none" />
+              <Code code={code} lang={lang} frame="none" />
+              <p class="more"><a href={url(href)}>{label} reference</a></p>
+            </TabItem>
+          ))
+        }
+      </Tabs>
+    </section>
+
+    <section>
+      <h2>What you can count on</h2>
+      <dl class="promises">
+        {
+          promises.map(({ title, body, href }) => (
+            <div>
+              <dt><a href={url(href)}>{title}</a></dt>
+              <dd>{body}</dd>
+            </div>
+          ))
+        }
+      </dl>
+    </section>
+
+    <section>
+      <h2>Coming from lowdb</h2>
+      <p>
+        lowdb 8 is a new design: it keeps an append-only log in a <code>.jsonl</code> file that one
+        process may open, and no longer has adapters, presets or an async API. If you want to keep
+        your <code>db.json</code> and your code, change the import. rufdb passes lowdb 7’s own tests.
+      </p>
+      <Code
+        lang="diff"
+        frame="none"
+        code={`- import { JSONFilePreset } from 'lowdb/node'\n+ import { JSONFilePreset } from 'rufdb/node'`}
+      />
+      <div class="results">
+        <Results />
+        <p><a href={url('docs/project/comparison/')}>How this was measured, and where lowdb 8 is the better choice</a></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>When to use something else</h2>
+      <p>
+        rufdb holds all of the data in memory and writes the whole file every time. That is right
+        for settings, small apps, command-line tools, prototypes and test fixtures, up to a few
+        megabytes. If you have more data than that, or need queries or many writes per second, use
+        SQLite. <a href={url('docs/when-to-use-it/')}>More on choosing</a>
+      </p>
+    </section>
+  </div>
+</StarlightPage>
+
+<style>
+  .home {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    padding-top: clamp(1rem, 5vw, 4rem);
+    gap: clamp(3rem, 8vw, 5.5rem);
+    max-width: 68rem;
+    margin-inline: auto;
+    color: var(--sl-color-gray-2);
+    line-height: 1.65;
+  }
+  .opening {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.5rem;
+    align-items: center;
+  }
+  @media (min-width: 58rem) {
+    .opening {
+      grid-template-columns: minmax(0, 1fr) minmax(0, 1.05fr);
+      gap: 4rem;
+    }
+  }
+  h1 {
+    margin-bottom: 1.2rem;
+    font-size: clamp(2.3rem, 5.2vw, 3.6rem);
+    font-weight: 700;
+    line-height: 1.08;
+    color: var(--sl-color-white);
+  }
+  .lede {
+    font-size: 1.2rem;
+    max-width: 34rem;
+  }
+  h2 {
+    margin-bottom: 0.6rem;
+    font-size: clamp(1.5rem, 3.5vw, 2rem);
+    line-height: 1.2;
+    color: var(--sl-color-white);
+  }
+  section > p {
+    max-width: 44rem;
+    margin-bottom: 1.2rem;
+  }
+  a {
+    color: var(--sl-color-text-accent);
+  }
+  .actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 0.6rem 1.4rem;
+    margin-top: 1.8rem;
+  }
+  .primary {
+    padding: 0.6rem 1.2rem;
+    border-radius: 7px;
+    background: var(--sl-color-accent);
+    color: var(--sl-color-black);
+    font-weight: 650;
+    text-decoration: none;
+  }
+  .promises {
+    display: grid;
+    gap: 2rem 3rem;
+    margin: 1.2rem 0 0;
+  }
+  @media (min-width: 44rem) {
+    .promises {
+      grid-template-columns: 1fr 1fr;
+    }
+  }
+  dt a {
+    font-size: 1.08rem;
+    font-weight: 650;
+    color: var(--sl-color-white);
+    text-decoration-color: var(--sl-color-accent);
+    text-underline-offset: 0.25em;
+  }
+  dd {
+    margin: 0.35rem 0 0;
+  }
+  .results {
+    margin-top: 2rem;
+    font-size: 0.95rem;
+  }
+  .results :global(p) {
+    margin-top: 0.8rem;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  .results :global(table) {
+    width: 100%;
+    border-collapse: collapse;
+  }
+  .results :global(th),
+  .results :global(td) {
+    padding: 0.6rem 1rem 0.6rem 0;
+    border-bottom: 1px solid var(--line);
+    text-align: start;
+    font-weight: 400;
+  }
+  .results :global(tr > :last-child) {
+    padding-inline-end: 0;
+  }
+  .results :global(thead th) {
+    color: var(--sl-color-white);
+    font-weight: 650;
+  }
+  .more {
+    margin-top: 0.8rem;
+  }
+  code {
+    font-size: 0.9em;
+  }
+</style>

@@ -1,102 +1,91 @@
-//! # rufdb — A fast, file-system based JSON database for Rust
+//! A small JSON database in a file.
 //!
-//! rufdb is a Rust port of [lowdb](https://github.com/typicode/lowdb), providing
-//! a simple, small JSON database powered by the filesystem. It's written in pure
-//! Rust for maximum performance and can be used as:
+//! The data is an ordinary Rust value. Change it with ordinary Rust, and rufdb
+//! keeps it in a JSON file you can read, diff and edit. A write replaces the
+//! file atomically, and [transactions](LowSync::transaction) keep several
+//! processes from losing each other's changes.
 //!
-//! - A **Rust library** (`use rufdb::*`)
-//! - A **shared library** (C FFI via `librufdb.so`/`.dylib`/`.dll`) for Node.js, Python, etc.
-//! - A **CLI tool** (`rufdb db.json get posts`)
+//! ```no_run
+//! use serde::{Deserialize, Serialize};
 //!
-//! ## Quick Start
-//!
-//! ```rust,no_run
-//! use rufdb::presets::json_file_sync_preset;
-//! use serde::{Serialize, Deserialize};
-//!
-//! #[derive(Serialize, Deserialize, Clone, Default)]
-//! struct Db {
+//! #[derive(Serialize, Deserialize, Default)]
+//! struct Data {
 //!     posts: Vec<Post>,
 //! }
 //!
-//! #[derive(Serialize, Deserialize, Clone)]
+//! #[derive(Serialize, Deserialize)]
 //! struct Post {
-//!     id: u64,
 //!     title: String,
+//!     views: u32,
 //! }
 //!
-//! fn main() -> Result<(), rufdb::RufDbError> {
-//!     // Create or open a database (reads existing data from disk)
-//!     let mut db = json_file_sync_preset("db.json", Db::default())?;
+//! fn main() -> Result<(), rufdb::Error> {
+//!     // Load db.json, or start from the default if there is none yet.
+//!     let mut db = rufdb::open("db.json", Data::default())?;
 //!
-//!     // Mutate and write in one step
-//!     db.update(|data| {
-//!         data.posts.push(Post { id: 1, title: "Hello rufdb".into() });
-//!     })?;
+//!     // Change the data and store it.
+//!     db.update(|data| data.posts.push(Post { title: "Hello".into(), views: 0 }))?;
 //!
-//!     // Or modify data directly and write manually
-//!     db.data.posts.push(Post { id: 2, title: "Second post".into() });
-//!     db.write()?;
-//!
+//!     // Query it with iterators.
+//!     let popular = db.data.posts.iter().filter(|post| post.views > 100).count();
+//!     println!("{popular} popular posts");
 //!     Ok(())
 //! }
 //! ```
 //!
-//! ## Async Usage
+//! [`open`] is a [`LowSync`] over a [`JsonFileSync`](adapters::JsonFileSync),
+//! and [`open_async`] a [`Low`] over a [`JsonFile`](adapters::JsonFile). Pair
+//! them with other [`adapters`] to use another file format, memory, or storage
+//! of your own.
 //!
-//! ```rust,no_run
-//! # #[cfg(feature = "async")]
-//! # async fn example() -> Result<(), rufdb::RufDbError> {
-//! use rufdb::presets::json_file_preset;
-//! use serde::{Serialize, Deserialize};
+//! # Features
 //!
-//! #[derive(Serialize, Deserialize, Clone, Default)]
-//! struct Db { posts: Vec<String> }
+//! - `async` (default): the async file adapters and [`open_async`], on Tokio.
+//! - `ffi`: the C API. See `include/rufdb.h` in the repository.
+//! - `cli`: the `rufdb` command-line tool.
 //!
-//! let mut db = json_file_preset("db.json", Db::default()).await?;
-//! db.update(|data| {
-//!     data.posts.push("async post".into());
-//! }).await?;
-//! # Ok(())
-//! # }
-//! ```
-//!
-//! ## Behavioral Differences from lowdb
-//!
-//! rufdb intentionally diverges from lowdb in three places where lowdb has
-//! known quirks. See `DIFFERENCES.md` at the repository root for full details.
-//!
-//! 1. **`read()` uses `Option` not truthiness** — lowdb's `if (data)` discards
-//!    falsy values (`0`, `""`, `false`). rufdb only discards `None`.
-//! 2. **`write()` always writes** — lowdb's `if (this.data)` silently skips
-//!    writing falsy data. rufdb unconditionally writes.
-//! 3. **`MemorySync.read()` is consistent** — lowdb's `MemorySync` converts
-//!    falsy stored values to `null` via `||`. rufdb preserves all values.
-//!
-//! ## Architecture
-//!
-//! ```text
-//! ┌─────────────────────────────────────────┐
-//! │  Low<T, A> / LowSync<T, A>             │  ← Core database
-//! │  (data: T, adapter: A)                  │
-//! ├─────────────────────────────────────────┤
-//! │  Adapter<T> / SyncAdapter<T>            │  ← Trait interface
-//! ├────────────┬───────────┬────────────────┤
-//! │ JSONFile   │ DataFile  │   Memory       │  ← Concrete adapters
-//! │ (serde)    │ (custom)  │   (in-memory)  │
-//! ├────────────┼───────────┘                │
-//! │ TextFile   │  WebStorage (browser/WASM) │
-//! └────────────┴────────────────────────────┘
-//! ```
+//! JSON objects held as [`serde_json::Value`] are written with their keys
+//! sorted. To keep insertion order, enable serde_json's `preserve_order`
+//! feature in your own `Cargo.toml`.
 
-pub mod core;
+mod adapter;
 pub mod adapters;
-pub mod presets;
 mod error;
-
 #[cfg(feature = "ffi")]
 pub mod ffi;
+mod json;
+mod low;
+mod merge;
 
-pub use error::RufDbError;
-pub use crate::core::{Adapter, SyncAdapter, Low, LowSync};
-pub use adapters::{Memory, MemorySync};
+use std::path::PathBuf;
+
+use serde::Serialize;
+use serde::de::DeserializeOwned;
+
+pub use adapter::{Adapter, LockGuard, SyncAdapter};
+pub use error::{Error, Operation};
+pub use low::{Low, LowSync};
+pub use merge::json_merge_patch;
+
+/// Open the JSON file at `path`, using `default_data` if it does not exist yet.
+///
+/// The file is created by the first write, not by this.
+pub fn open<T: Serialize + DeserializeOwned>(
+    path: impl Into<PathBuf>,
+    default_data: T,
+) -> Result<LowSync<T>, Error> {
+    let mut db = LowSync::new(adapters::JsonFileSync::new(path), default_data);
+    db.read()?;
+    Ok(db)
+}
+
+/// The async counterpart of [`open`]. Needs a Tokio runtime.
+#[cfg(feature = "async")]
+pub async fn open_async<T: Serialize + DeserializeOwned + Send + 'static>(
+    path: impl Into<PathBuf>,
+    default_data: T,
+) -> Result<Low<T>, Error> {
+    let mut db = Low::new(adapters::JsonFile::new(path), default_data);
+    db.read().await?;
+    Ok(db)
+}

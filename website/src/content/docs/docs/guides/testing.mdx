@@ -1,0 +1,55 @@
+---
+title: Testing
+description: Test code that uses a database without leaving files around.
+---
+
+## Keep it in memory
+
+`Memory` and `MemorySync` take the place of a file.
+
+```js
+import { Low, Memory } from 'rufdb'
+
+const addPost = (db, title) => db.update(({ posts }) => posts.push({ title }))
+
+const db = new Low(new Memory(), { posts: [] })
+await addPost(db, 'Hello')
+console.assert(db.data.posts.length === 1)
+```
+
+The JavaScript presets do this by themselves when `NODE_ENV` is `test`, as lowdb's do. Vitest and Jest set that. Every call to a preset then gets an empty database of its own.
+
+In Rust, let your code accept any adapter:
+
+```rust
+use rufdb::adapters::MemorySync;
+use rufdb::{Error, LowSync, SyncAdapter};
+
+fn add<A: SyncAdapter<Vec<String>>>(db: &mut LowSync<Vec<String>, A>, title: &str) -> Result<(), Error> {
+    db.update(|posts| posts.push(title.into()))
+}
+
+# fn main() -> Result<(), rufdb::Error> {
+let mut db = LowSync::new(MemorySync::new(), vec![]);
+add(&mut db, "Hello")?;
+assert_eq!(db.data, ["Hello"]);
+# Ok(())
+# }
+```
+
+## Use a temporary file
+
+To test the file as well, make one that nobody else uses. In Python this is the way to test:
+
+```python
+import tempfile
+from pathlib import Path
+
+import rufdb
+
+with tempfile.TemporaryDirectory() as directory:
+    path = Path(directory) / "db.json"
+    db = rufdb.open(path, {"posts": []})
+    db.update(lambda data: data["posts"].append("Hello"))
+    assert rufdb.open(path, None).data == {"posts": ["Hello"]}
+```
