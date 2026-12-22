@@ -114,13 +114,13 @@ class DatabaseTest(unittest.TestCase):
 
     def test_a_failed_transaction_changes_nothing(self):
         db = rufdb.open(self.path, {"n": 1})
-        for _ in "no file yet", "a file":
+        for stored in None, {"n": 1}:
             with self.assertRaises(ZeroDivisionError), db.transaction() as data:
                 data["n"] = 99
                 1 / 0
             self.assertEqual(db.data, {"n": 1})
+            self.assertEqual(rufdb.open(self.path, None).data, stored)
             db.write()
-        self.assertEqual(self.stored(), {"n": 1})
 
     def test_transactions_in_several_threads_take_turns(self):
         def work():

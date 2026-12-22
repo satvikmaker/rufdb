@@ -180,9 +180,9 @@ fn the_deepest_document_fits_on_a_small_stack() {
         .unwrap();
 }
 
-/// `include/rufdb.h` is written by hand.
+/// `include/rufdb.h` is written by hand. This does not compare signatures.
 #[test]
-fn the_header_declares_what_the_library_exports() {
+fn the_header_names_what_the_library_exports() {
     fn functions(text: &str, is_declaration: impl Fn(&str) -> bool) -> Vec<&str> {
         let mut names: Vec<_> = text
             .lines()

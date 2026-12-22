@@ -23,8 +23,8 @@ pub(super) fn read(path: &Path) -> Result<Option<String>, Error> {
 
 /// Replace a file's contents in one atomic step.
 ///
-/// The text goes to a private file beside the target, which is then renamed
-/// over it. A reader sees all of the old contents or all of the new, and
+/// The text goes to a new file beside the target, which is then renamed over
+/// it. A reader sees all of the old contents or all of the new, and
 /// concurrent writers cannot mix theirs. With `durable`, the new contents are
 /// also on the device before this returns.
 pub(super) fn replace(path: &Path, text: &str, durable: bool) -> Result<(), Error> {

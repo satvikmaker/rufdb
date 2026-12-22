@@ -1,7 +1,7 @@
 //! The native half of the `rufdb` npm package: files, and nothing else.
 //!
-//! `index.js` builds the public API on top. JSON is left to V8, which is faster
-//! at producing JavaScript values than any native code can be.
+//! `index.js` builds the public API on top. JSON is left to V8, which builds
+//! JavaScript values without a native call for each.
 
 use std::io::{self, ErrorKind};
 
@@ -23,7 +23,7 @@ const SYSTEM_CODES: [(i32, &str); 4] = [
 #[cfg(windows)]
 const SYSTEM_CODES: [(i32, &str); 4] = [(4, "EMFILE"), (5, "EPERM"), (32, "EBUSY"), (33, "EBUSY")];
 
-/// The `code` that `node:fs` gives this error.
+/// The `code` that `node:fs` gives this error, or `EIO` for a kind not listed.
 fn code(error: &io::Error) -> &'static str {
     let system = SYSTEM_CODES
         .iter()

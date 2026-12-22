@@ -71,12 +71,14 @@ impl<T, A: SyncAdapter<T>> LowSync<T, A> {
         self.write()
     }
 
-    /// Read, change and store as one step that no other transaction can
-    /// interleave with, in this process or another.
+    /// Read, change and store as one step. The adapter's
+    /// [`lock`](SyncAdapter::lock) keeps other transactions out, in this process
+    /// or another. Of the adapters in this crate, only the file ones lock.
     ///
-    /// The closure gets the data as it is stored *now*, which may be newer than
-    /// `data`. If it returns an error, or storing fails, neither the storage
-    /// nor `data` changes. Unstored changes to `data` are discarded on success.
+    /// The closure gets the data as it is stored now, without the changes to
+    /// `data` that were not stored. If nothing is stored yet, it gets a copy of
+    /// `data`. If it returns an error, or storing fails, neither the storage nor
+    /// `data` changes.
     ///
     /// A transaction inside another one on the same file waits for it forever.
     ///
@@ -159,8 +161,7 @@ impl<T, A: Adapter<T>> Low<T, A> {
         self.write().await
     }
 
-    /// Read, change and store as one step that no other transaction can
-    /// interleave with. See [`LowSync::transaction`].
+    /// Read, change and store as one step. See [`LowSync::transaction`].
     pub async fn transaction<R>(
         &mut self,
         change: impl FnOnce(&mut T) -> Result<R, Error>,

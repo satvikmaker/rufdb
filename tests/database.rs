@@ -78,15 +78,15 @@ fn a_transaction_starts_from_what_is_stored_and_returns_a_value() {
 #[test]
 fn a_failed_transaction_changes_nothing() {
     let mut db = LowSync::new(MemorySync::new(), vec![1]);
-    for _ in ["nothing stored yet", "something stored"] {
+    for stored in [None, Some(vec![1])] {
         let result: Result<(), Error> = db.transaction(|v| {
             v.push(2);
             Err(Error::custom("no"))
         });
         assert_eq!(result.unwrap_err().to_string(), "no");
         assert_eq!(db.data, [1]);
+        assert_eq!(db.adapter.read().unwrap(), stored);
         db.write().unwrap();
-        assert_eq!(db.adapter.read().unwrap(), Some(vec![1]));
     }
 }
 
@@ -132,6 +132,11 @@ async fn the_async_database_behaves_the_same() {
     db.update(|n| *n += 1).await.unwrap();
     db.data = 99;
     assert_eq!(db.transaction(increment).await.unwrap(), 3);
+    let fail = |n: &mut i32| {
+        *n = 99;
+        Err::<(), _>(Error::custom("no"))
+    };
+    db.transaction(fail).await.unwrap_err();
     assert_eq!(db.data, 3);
     assert_eq!(db.adapter.read().await.unwrap(), Some(3));
 
@@ -202,4 +207,6 @@ fn an_adapter_can_be_chosen_at_run_time() {
         db.transaction(increment).unwrap();
         assert_eq!(db.adapter.read().unwrap(), Some(1));
     }
+    let lock = dir.path().join(".db.json.lock");
+    assert!(lock.exists(), "the transaction did not lock the file");
 }

@@ -49,10 +49,11 @@ test('the presets keep data in memory when NODE_ENV is test', async t => {
 
 test('falsy data is stored like any other', async () => {
   for (const value of [0, '', false]) {
-    const file = temporaryFile()
+    const [file, sync] = [temporaryFile(), temporaryFile()]
     await new Low(new JSONFile(file), value).write()
-    assert.equal(readJSON(file), value)
+    new LowSync(new JSONFileSync(sync), value).write()
     assert.equal((await JSONFilePreset(file, 'default')).data, value)
+    assert.equal(JSONFileSyncPreset(sync, 'default').data, value)
   }
 })
 
@@ -173,9 +174,11 @@ test('a failed transaction changes nothing', async () => {
     new Low(new Memory(), { n: 1 }),
     new LowSync(new MemorySync(), { n: 1 })
   ]) {
-    await db.write()
-    await assert.rejects(async () => db.transaction(fail), /no/)
-    assert.deepEqual(db.data, { n: 1 })
+    for (const stored of [false, true]) {
+      if (stored) await db.write()
+      await assert.rejects(async () => db.transaction(fail), /no/)
+      assert.deepEqual(db.data, { n: 1 })
+    }
     await db.read()
     assert.deepEqual(db.data, { n: 1 })
     // And it let go of the lock.

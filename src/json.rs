@@ -22,8 +22,8 @@ pub(crate) fn parse<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
     })
 }
 
-/// Two-space indentation, no trailing newline: what
-/// `JSON.stringify(data, null, 2)` produces.
+/// Two-space indentation, no trailing newline: the layout of
+/// `JSON.stringify(data, null, 2)`.
 pub(crate) fn to_pretty<T: Serialize>(data: &T) -> Result<String, Error> {
     serialize(data, PrettyFormatter::new())
 }
@@ -50,8 +50,8 @@ fn serialize<T: Serialize>(data: &T, formatter: impl Formatter) -> Result<String
     Ok(String::from_utf8(text).expect("serde_json writes UTF-8"))
 }
 
-/// Stops serialization past [`MAX_DEPTH`], so rufdb never writes a file it
-/// could not read back, and never overflows the stack trying.
+/// Stops serialization past [`MAX_DEPTH`], so rufdb never writes a file too deep
+/// for it to read back, and never overflows the stack trying.
 struct DepthBounded<F> {
     inner: F,
     depth: usize,
