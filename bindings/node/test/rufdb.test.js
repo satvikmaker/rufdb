@@ -1,0 +1,184 @@
+import assert from 'node:assert/strict'
+import { spawn } from 'node:child_process'
+import { once } from 'node:events'
+import fs from 'node:fs'
+import path from 'node:path'
+import test from 'node:test'
+import { pathToFileURL } from 'node:url'
+
+import {
+  DataFile,
+  DataFileSync,
+  JSONFile,
+  JSONFilePreset,
+  JSONFileSyncPreset,
+  Low,
+  LowSync,
+  Memory,
+  MemorySync
+} from 'rufdb'
+
+import { readJSON, temporaryFile } from './helpers.js'
+
+test('the presets open a file, and do not create one', async () => {
+  const file = temporaryFile()
+  const db = await JSONFilePreset(file, { posts: [] })
+  const sync = JSONFileSyncPreset(file, { posts: [] })
+  assert.ok(!fs.existsSync(file))
+
+  await db.update(({ posts }) => posts.push('a'))
+  assert.equal(fs.readFileSync(file, 'utf8'), '{\n  "posts": [\n    "a"\n  ]\n}')
+  sync.read()
+  assert.deepEqual(sync.data, { posts: ['a'] })
+})
+
+test('the presets keep data in memory when NODE_ENV is test', async t => {
+  const before = process.env.NODE_ENV
+  process.env.NODE_ENV = 'test'
+  t.after(() => {
+    if (before === undefined) delete process.env.NODE_ENV
+    else process.env.NODE_ENV = before
+  })
+
+  const file = temporaryFile()
+  await (await JSONFilePreset(file, {})).write()
+  JSONFileSyncPreset(file, {}).write()
+  assert.ok(!fs.existsSync(file))
+})
+
+test('falsy data is stored like any other', async () => {
+  for (const value of [0, '', false]) {
+    const file = temporaryFile()
+    await new Low(new JSONFile(file), value).write()
+    assert.equal(readJSON(file), value)
+    assert.equal((await JSONFilePreset(file, 'default')).data, value)
+  }
+})
+
+test('update waits for an async function', async () => {
+  const file = temporaryFile()
+  const db = await JSONFilePreset(file, { n: 0 })
+  await db.update(async data => {
+    await new Promise(resolve => setTimeout(resolve, 5))
+    data.n = 1
+  })
+  assert.deepEqual(readJSON(file), { n: 1 })
+})
+
+test('paths can be file URLs', async () => {
+  const file = temporaryFile()
+  await (await JSONFilePreset(pathToFileURL(file), 1)).write()
+  assert.equal(readJSON(file), 1)
+})
+
+test('missing directories are created', async () => {
+  const file = path.join(temporaryFile(), 'a', 'b.json')
+  await (await JSONFilePreset(file, 1)).write()
+  assert.equal(readJSON(file), 1)
+})
+
+test('durable files read and write like any other', async () => {
+  const file = temporaryFile()
+  await (await JSONFilePreset(file, 1, { durable: true })).write()
+  JSONFileSyncPreset(file, 0, { durable: true }).update(() => {})
+  assert.equal(readJSON(file), 1)
+})
+
+test('data files take any format', async () => {
+  const lines = { parse: text => text.split('\n'), stringify: items => items.join('\n') }
+  const file = temporaryFile()
+  await new DataFile(file, lines).write(['a', 'b'])
+  assert.equal(fs.readFileSync(file, 'utf8'), 'a\nb')
+  assert.deepEqual(new DataFileSync(file, lines).read(), ['a', 'b'])
+})
+
+test('memory keeps copies', async () => {
+  const data = { tags: ['a'] }
+  const [memory, sync] = [new Memory(), new MemorySync()]
+  await memory.write(data)
+  sync.write(data)
+  data.tags.push('b')
+  assert.deepEqual(await memory.read(), { tags: ['a'] })
+  assert.deepEqual(sync.read(), { tags: ['a'] })
+})
+
+test('errors say what failed, and have a code', async () => {
+  const directory = path.dirname(temporaryFile())
+  const expected = { code: 'EISDIR', path: directory }
+  await assert.rejects(JSONFilePreset(directory, {}), expected)
+  assert.throws(() => JSONFileSyncPreset(directory, {}), expected)
+
+  const file = temporaryFile()
+  fs.writeFileSync(file, '{"posts": [}')
+  const message = new RegExp(`${path.basename(file)} is not valid JSON`)
+  await assert.rejects(JSONFilePreset(file, {}), { name: 'SyntaxError', message })
+  assert.throws(() => JSONFileSyncPreset(file, {}), { name: 'SyntaxError', message })
+})
+
+test('data JSON cannot hold is refused, and the file kept', async () => {
+  const file = temporaryFile()
+  const db = await JSONFilePreset(file, { a: 1 })
+  await db.write()
+  db.data.self = db.data
+  await assert.rejects(db.write(), { name: 'TypeError', message: /circular/ })
+  assert.deepEqual(readJSON(file), { a: 1 })
+})
+
+test('a transaction starts from what is stored, and returns a value', async () => {
+  const file = temporaryFile()
+  const stale = await JSONFilePreset(file, { n: 0 })
+  await (await JSONFilePreset(file, { n: 10 })).write()
+
+  assert.equal(await stale.transaction(data => ++data.n), 11)
+  assert.deepEqual(stale.data, { n: 11 })
+  assert.equal(JSONFileSyncPreset(file, {}).transaction(data => ++data.n), 12)
+  assert.deepEqual(readJSON(file), { n: 12 })
+})
+
+test('a failed transaction changes nothing', async () => {
+  const fail = data => {
+    data.n = 99
+    throw new Error('no')
+  }
+  for (const db of [
+    new Low(new JSONFile(temporaryFile()), { n: 1 }),
+    new Low(new Memory(), { n: 1 }),
+    new LowSync(new MemorySync(), { n: 1 })
+  ]) {
+    await db.write()
+    await assert.rejects(async () => db.transaction(fail), /no/)
+    assert.deepEqual(db.data, { n: 1 })
+    await db.read()
+    assert.deepEqual(db.data, { n: 1 })
+    // And it let go of the lock.
+    assert.equal(await db.transaction(data => ++data.n), 2)
+  }
+})
+
+test('transactions in one process take turns', async () => {
+  const file = temporaryFile()
+  const one = await JSONFilePreset(file, { n: 0 })
+  const two = await JSONFilePreset(file, { n: 0 })
+  const increment = async data => {
+    const { n } = data
+    await new Promise(setImmediate)
+    data.n = n + 1
+  }
+  await Promise.all(Array.from({ length: 40 }, (_, i) => (i % 2 ? one : two).transaction(increment)))
+  assert.deepEqual(readJSON(file), { n: 40 })
+})
+
+test('transactions in several processes take turns', async () => {
+  const file = temporaryFile()
+  const script = `
+    import { JSONFileSyncPreset } from ${JSON.stringify(import.meta.resolve('rufdb'))}
+    const db = JSONFileSyncPreset(${JSON.stringify(file)}, { n: 0 })
+    for (let i = 0; i < 25; i++) db.transaction(data => data.n++)
+  `
+  const workers = Array.from({ length: 4 }, () =>
+    spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'inherit' })
+  )
+  const codes = await Promise.all(workers.map(async worker => (await once(worker, 'exit'))[0]))
+  assert.deepEqual(codes, [0, 0, 0, 0])
+  assert.deepEqual(readJSON(file), { n: 100 })
+})

@@ -1,179 +1,111 @@
-//! Node.js native bindings for rufdb via napi-rs.
+//! The native half of the `rufdb` npm package: files, and nothing else.
 //!
-//! Exposes a high-level JavaScript API modelled on lowdb. It is not a
-//! drop-in replacement: `getData()` returns a **copy**, and `update()` takes an
-//! RFC 7396 merge patch rather than a mutation callback. `DIFFERENCES.md` at
-//! the repository root has the full list.
-//!
-//! ```javascript
-//! const { RufDb } = require('@rufdb/node');
-//!
-//! // Create or open a database
-//! const db = new RufDb('db.json', { posts: [], users: [] });
-//!
-//! // Read from disk
-//! db.read();
-//!
-//! // Access data
-//! console.log(db.getData());
-//!
-//! // Modify and write
-//! db.setData({ posts: [{ id: 1, title: 'Hello' }], users: [] });
-//! db.write();
-//! ```
+//! `index.js` builds the public API on top. JSON is left to V8, which is faster
+//! at producing JavaScript values than any native code can be.
 
-mod convert;
+use std::io::ErrorKind;
 
-use convert::{js_to_json, json_to_js};
-use napi::bindgen_prelude::*;
+use napi::JsValue;
+use napi::bindgen_prelude::{Env, Error, JsObjectValue, PromiseRaw, Result, ToNapiValue};
 use napi_derive::napi;
-use rufdb::LowSync;
-use rufdb::SyncAdapter;
-use rufdb::adapters::JSONFileSync;
-use rufdb::json_merge_patch;
-use std::cell::RefCell;
+use rufdb::adapters;
+use rufdb::{Adapter, LockGuard, SyncAdapter};
 
-/// Map a `RufDbError` onto a JS `Error` whose `code` a caller can branch on.
-///
-/// Every error used to arrive as `GenericFailure`, so JavaScript had to match
-/// on the message to tell a corrupt database from a missing directory. The
-/// Python binding already distinguishes these; this is the same split, spelled
-/// the Node way — napi surfaces `Status` as `err.code`.
-fn to_js_err(e: rufdb::RufDbError) -> Error {
-    use rufdb::RufDbError as E;
-    let status = match e {
-        // Bad data the caller handed us, or found on disk.
-        E::Json(_) | E::DepthLimit { .. } => Status::InvalidArg,
-        E::Io { .. } | E::Lock | E::Custom(_) => Status::GenericFailure,
+/// Give the error the `code` and `path` that Node's own `fs` errors have.
+fn js_error(env: &Env, error: &rufdb::Error) -> Error {
+    let code = match error.io_kind() {
+        Some(ErrorKind::NotFound) => "ENOENT",
+        Some(ErrorKind::PermissionDenied) => "EACCES",
+        Some(ErrorKind::IsADirectory) => "EISDIR",
+        Some(ErrorKind::NotADirectory) => "ENOTDIR",
+        Some(ErrorKind::StorageFull) => "ENOSPC",
+        Some(ErrorKind::ReadOnlyFilesystem) => "EROFS",
+        Some(ErrorKind::InvalidData) => "ERR_ENCODING_INVALID_ENCODED_DATA",
+        _ => "EIO",
     };
-    Error::new(status, e.to_string())
+    let build = || {
+        let mut object = env.create_error(Error::from_reason(error.to_string()))?;
+        object.set("code", code)?;
+        object.set("path", error.path().and_then(|path| path.to_str()))?;
+        Ok(Error::from(object.to_unknown()))
+    };
+    build().unwrap_or_else(|e: Error| e)
 }
 
-/// A synchronous JSON file database — the main entry point for Node.js.
-///
-/// This is the Rust equivalent of lowdb's `LowSync` with a `JSONFileSync`
-/// adapter, exposed as a native Node.js class.
-///
-/// @example
-/// ```typescript
-/// const db = new RufDb('db.json', { posts: [], users: [] });
-/// db.read();
-/// console.log(db.getData()); // { posts: [], users: [] }
-///
-/// db.setData({ posts: [{ id: 1, title: 'Hello' }], users: [] });
-/// db.write();
-/// ```
+fn promise<'env, T: Send + ToNapiValue + 'static>(
+    env: &'env Env,
+    work: impl Future<Output = std::result::Result<T, rufdb::Error>> + Send + 'static,
+) -> Result<PromiseRaw<'env, T>> {
+    env.spawn_future_with_callback(async { Ok(work.await) }, |env, result| {
+        result.map_err(|e| js_error(&env, &e))
+    })
+}
+
+/// A held lock. Released when JavaScript says so, or drops it.
 #[napi]
-pub struct RufDb {
-    inner: RefCell<rufdb::JsonDb>,
+pub struct Lock(Option<LockGuard>);
+
+#[napi]
+impl Lock {
+    #[napi]
+    pub fn release(&mut self) {
+        self.0 = None;
+    }
 }
 
 #[napi]
-impl RufDb {
-    /// Create a new database instance.
-    ///
-    /// @param path - Path to the JSON file
-    /// @param defaultData - Default data (used if file doesn't exist)
+pub struct TextFileSync(adapters::TextFileSync);
+
+#[napi]
+impl TextFileSync {
     #[napi(constructor)]
-    pub fn new(
-        env: &Env,
-        path: String,
-        #[napi(ts_arg_type = "JsonValue")] default_data: Unknown<'_>,
-    ) -> Result<Self> {
-        let default_data = js_to_json(env, &default_data)?;
-        let adapter = JSONFileSync::new(&path);
-        let db = LowSync::new(adapter, default_data);
-        Ok(Self {
-            inner: RefCell::new(db),
-        })
+    pub fn new(path: String, durable: bool) -> Self {
+        let file = adapters::TextFileSync::new(path);
+        Self(if durable { file.durable() } else { file })
     }
 
-    /// Read data from the JSON file into memory.
-    ///
-    /// If the file doesn't exist, the default data is preserved.
     #[napi]
-    pub fn read(&self) -> Result<()> {
-        self.inner.borrow_mut().read().map_err(to_js_err)
+    pub fn read(&self, env: &Env) -> Result<Option<String>> {
+        self.0.read().map_err(|e| js_error(env, &e))
     }
 
-    /// Write the current in-memory data to the JSON file.
     #[napi]
-    pub fn write(&self) -> Result<()> {
-        self.inner.borrow().write().map_err(to_js_err)
+    pub fn write(&self, env: &Env, text: String) -> Result<()> {
+        self.0.write(&text).map_err(|e| js_error(env, &e))
     }
 
-    /// Get the current data as a JavaScript object.
-    ///
-    /// A **copy**, not a live view — mutating it does not touch the database.
-    #[napi(ts_return_type = "JsonValue")]
-    pub fn get_data<'a>(&self, env: &'a Env) -> Result<Unknown<'a>> {
-        json_to_js(env, &self.inner.borrow().data, 0)
-    }
-
-    /// Set the data from a JavaScript object.
     #[napi]
-    pub fn set_data(
-        &self,
-        env: &Env,
-        #[napi(ts_arg_type = "JsonValue")] data: Unknown<'_>,
-    ) -> Result<()> {
-        self.inner.borrow_mut().data = js_to_json(env, &data)?;
-        Ok(())
-    }
-
-    /// Update the data using a JSON merge patch, then write to disk.
-    ///
-    /// The patch follows RFC 7396 semantics:
-    /// - Object keys in the patch are merged into the existing data
-    /// - `null` values in the patch delete the corresponding key
-    /// - Non-object patches replace the entire data
-    #[napi]
-    pub fn update(
-        &self,
-        env: &Env,
-        #[napi(ts_arg_type = "JsonValue")] patch: Unknown<'_>,
-    ) -> Result<()> {
-        let patch = js_to_json(env, &patch)?;
-        let mut inner = self.inner.borrow_mut();
-        // Apply to a copy first: a failed write used to leave the patch applied
-        // in memory, so every later `write()` re-attempted it — and if the
-        // patch was what made the write fail, the database was wedged with no
-        // way to recover, since `data` is not exposed.
-        let mut candidate = inner.data.clone();
-        json_merge_patch(&mut candidate, &patch);
-        let previous = std::mem::replace(&mut inner.data, candidate);
-        match inner.write() {
-            Ok(()) => Ok(()),
-            Err(e) => {
-                inner.data = previous;
-                Err(to_js_err(e))
-            }
-        }
+    pub fn lock(&self, env: &Env) -> Result<Lock> {
+        let guard = self.0.lock().map_err(|e| js_error(env, &e))?;
+        Ok(Lock(Some(guard)))
     }
 }
 
-/// Standalone function: read a JSON database file and return its contents.
-#[napi(ts_return_type = "JsonValue")]
-pub fn read_db<'a>(
-    env: &'a Env,
-    path: String,
-    #[napi(ts_arg_type = "JsonValue")] default_data: Unknown<'_>,
-) -> Result<Unknown<'a>> {
-    let default_data = js_to_json(env, &default_data)?;
-    let adapter = JSONFileSync::<serde_json::Value>::new(&path);
-    let mut db = LowSync::new(adapter, default_data);
-    db.read().map_err(to_js_err)?;
-    json_to_js(env, &db.data, 0)
-}
-
-/// Standalone function: write data to a JSON database file.
 #[napi]
-pub fn write_db(
-    env: &Env,
-    path: String,
-    #[napi(ts_arg_type = "JsonValue")] data: Unknown<'_>,
-) -> Result<()> {
-    let data = js_to_json(env, &data)?;
-    let adapter = JSONFileSync::<serde_json::Value>::new(&path);
-    adapter.write(&data).map_err(to_js_err)
+pub struct TextFile(adapters::TextFile);
+
+#[napi]
+impl TextFile {
+    #[napi(constructor)]
+    pub fn new(path: String, durable: bool) -> Self {
+        let file = adapters::TextFile::new(path);
+        Self(if durable { file.durable() } else { file })
+    }
+
+    #[napi]
+    pub fn read<'env>(&self, env: &'env Env) -> Result<PromiseRaw<'env, Option<String>>> {
+        let file = self.0.clone();
+        promise(env, async move { file.read().await })
+    }
+
+    #[napi]
+    pub fn write<'env>(&self, env: &'env Env, text: String) -> Result<PromiseRaw<'env, ()>> {
+        promise(env, self.0.write_owned(text))
+    }
+
+    #[napi]
+    pub fn lock<'env>(&self, env: &'env Env) -> Result<PromiseRaw<'env, Lock>> {
+        let file = self.0.clone();
+        promise(env, async move { Ok(Lock(Some(file.lock().await?))) })
+    }
 }

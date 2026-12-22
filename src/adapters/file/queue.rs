@@ -1,0 +1,156 @@
+use std::fs::File;
+use std::path::{Path, PathBuf};
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError, Weak};
+
+use tokio::sync::Mutex as AsyncMutex;
+
+use super::fs;
+use crate::adapter::{Adapter, LockGuard};
+use crate::error::Error;
+
+/// The async counterpart of [`TextFileSync`](super::TextFileSync). Needs a
+/// Tokio runtime.
+///
+/// Writes through one adapter, or its clones, happen one at a time, in the
+/// order they were called. While one is in progress the rest wait, and then
+/// only the newest is written: `Ok(())` means your text, or newer text, is in
+/// the file.
+///
+/// Dropping a write's future does not stop a write that has begun.
+#[derive(Clone)]
+pub struct TextFile {
+    file: Arc<Shared>,
+    durable: bool,
+}
+
+struct Shared {
+    path: PathBuf,
+    queue: Mutex<Queue>,
+    /// Held for the length of a write.
+    writing: Arc<AsyncMutex<()>>,
+    /// Held for the length of a transaction, so that at most one thread per
+    /// adapter waits for the file lock.
+    transacting: Arc<AsyncMutex<()>>,
+    /// The file lock of the transaction in progress, if there is one.
+    lock: Mutex<Weak<File>>,
+}
+
+/// Writes are numbered in call order. `waiting` is always the newest.
+struct Queue {
+    newest: u64,
+    waiting: Option<String>,
+    /// The newest write the last one to finish covered, and how it went.
+    finished: u64,
+    outcome: Result<(), Error>,
+}
+
+/// What is behind these mutexes is replaced field by field with nothing that
+/// can panic in between, so there is no broken state for poisoning to flag.
+fn locked<T>(mutex: &Mutex<T>) -> MutexGuard<'_, T> {
+    mutex.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// Run blocking work on Tokio's thread pool. It runs to the end even if the
+/// returned future is dropped.
+pub(super) async fn blocking<R: Send + 'static>(
+    work: impl FnOnce() -> Result<R, Error> + Send + 'static,
+) -> Result<R, Error> {
+    tokio::task::spawn_blocking(work)
+        .await
+        .map_err(Error::custom)?
+}
+
+impl TextFile {
+    pub fn new(path: impl Into<PathBuf>) -> Self {
+        Self {
+            file: Arc::new(Shared {
+                path: path.into(),
+                queue: Mutex::new(Queue {
+                    newest: 0,
+                    waiting: None,
+                    finished: 0,
+                    outcome: Ok(()),
+                }),
+                writing: Arc::default(),
+                transacting: Arc::default(),
+                lock: Mutex::default(),
+            }),
+            durable: false,
+        }
+    }
+
+    /// Flush every write to the device, so that it survives a power cut. Costs
+    /// a few milliseconds per write.
+    pub fn durable(mut self) -> Self {
+        self.durable = true;
+        self
+    }
+
+    pub fn path(&self) -> &Path {
+        &self.file.path
+    }
+
+    /// Like [`write`](Adapter::write), without copying the text, and with a
+    /// future that borrows nothing.
+    ///
+    /// The write takes its place in the queue when this is called, not when the
+    /// future is first polled.
+    pub fn write_owned(
+        &self,
+        text: String,
+    ) -> impl Future<Output = Result<(), Error>> + Send + use<> {
+        let Self { file, durable } = self.clone();
+        let number = {
+            let mut queue = locked(&file.queue);
+            queue.newest += 1;
+            queue.waiting = Some(text);
+            queue.newest
+        };
+
+        async move {
+            let turn = Arc::clone(&file.writing).lock_owned().await;
+            let (covers, text) = {
+                let mut queue = locked(&file.queue);
+                if queue.finished >= number {
+                    return queue.outcome.clone();
+                }
+                let Some(text) = queue.waiting.take() else {
+                    return Err(Error::custom("an earlier write never finished"));
+                };
+                (queue.newest, text)
+            };
+            let transaction_lock = locked(&file.lock).upgrade();
+
+            // The turn and the lock move into the work: if this future is
+            // dropped, nobody else may write until the write has really ended.
+            blocking(move || {
+                let _held = (turn, transaction_lock);
+                let outcome = fs::replace(&file.path, &text, durable);
+                let mut queue = locked(&file.queue);
+                queue.finished = covers;
+                queue.outcome = outcome.clone();
+                outcome
+            })
+            .await
+        }
+    }
+}
+
+impl Adapter<String> for TextFile {
+    async fn read(&self) -> Result<Option<String>, Error> {
+        let file = Arc::clone(&self.file);
+        blocking(move || fs::read(&file.path)).await
+    }
+
+    fn write(&self, data: &String) -> impl Future<Output = Result<(), Error>> + Send {
+        self.write_owned(data.clone())
+    }
+
+    async fn lock(&self) -> Result<LockGuard, Error> {
+        let turn = Arc::clone(&self.file.transacting).lock_owned().await;
+        let file = Arc::clone(&self.file);
+        let lock = Arc::new(blocking(move || fs::lock(&file.path)).await?);
+        *locked(&self.file.lock) = Arc::downgrade(&lock);
+        Ok(Box::new((lock, turn)))
+    }
+}

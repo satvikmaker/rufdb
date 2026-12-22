@@ -1,68 +1,61 @@
 [package]
 name = "rufdb"
-version = "0.2.0"
+version = "2.0.0"
 edition = "2024"
-rust-version = "1.85"
-authors = ["rufdb contributors"]
-description = "A small, fast, file-system based JSON database for Rust — inspired by lowdb, written in pure Rust"
+# `File::lock`, which transactions are built on.
+rust-version = "1.89"
+authors = ["Satvik Jagannath"]
+description = "A small JSON database in a file you can read. Atomic writes, transactions across processes, sync and async."
 license = "MIT"
 repository = "https://github.com/satvikmaker/rufdb"
+homepage = "https://satvikmaker.github.io/rufdb/"
 keywords = ["database", "json", "file", "lowdb", "embedded"]
 categories = ["database-implementations", "filesystem"]
+include = ["/src", "/tests", "/include", "/README.md", "/CHANGELOG.md", "/LICENSE"]
+
+[package.metadata.docs.rs]
+all-features = true
 
 [lib]
-name = "rufdb"
-path = "src/lib.rs"
-# Plain "lib" only, so ordinary cargo consumers don't pay to link a shared
-# object they will never load. The C artifacts are opt-in:
-#   cargo rustc --release --lib --features ffi \
-#       --crate-type cdylib --crate-type staticlib
-# The bindings/ sub-crates (bindings/node, bindings/python) set their own
-# crate-type and do not go through the C FFI layer.
+# A C library is `cargo rustc --lib --features ffi --crate-type cdylib`, so that
+# nobody else links one.
+crate-type = ["lib"]
 
 [[bin]]
 name = "rufdb"
-path = "src/bin/cli.rs"
+path = "src/bin/rufdb.rs"
+required-features = ["cli"]
 
-[dependencies]
-serde = { version = "1.0.229", features = ["derive"] }
-# `float_roundtrip` makes parsing bit-exact. serde_json's default float parser is
-# faster but approximate: ~30% of finite f64s came back off by an ULP, so a
-# database round trip silently altered stored values.
-#
-# `unbounded_depth` is deliberately NOT enabled. It was, to let the reader keep
-# up with the writer, but `adapters::MAX_DEPTH` (120) now sits just under
-# serde_json's own ceiling (it accepts 127 levels) — so the built-in limit is a
-# free backstop under our own check rather than something to switch off.
-serde_json = { version = "1.0.151", features = ["float_roundtrip"] }
-# Narrowed from "full": only `fs` (atomic file writes) and `sync` (the
-# write-coalescing mutex) are used. `rt` is required too but not implied —
-# `tokio::fs` dispatches through `spawn_blocking`, which without `rt` compiles
-# to a stub that panics at runtime.
-tokio = { version = "1.53.1", features = ["fs", "sync", "rt"], optional = true }
+[[test]]
+name = "cli"
+required-features = ["cli"]
 
-[dev-dependencies]
-tokio = { version = "1.53.1", features = ["fs", "sync", "macros", "rt-multi-thread", "time"] }
-tempfile = "3.27.0"
-# Test-only: `join_all` polls futures in creation order, which is what makes a
-# concurrent write test deterministic enough to assert last-writer-wins.
-futures-util = { version = "0.3.31", default-features = false, features = ["std", "async-await"] }
+[[test]]
+name = "ffi"
+required-features = ["ffi"]
 
 [features]
 default = ["async"]
-async = ["tokio"]
-ffi = []
-# Flush each write to the device before the rename, and the directory entry
-# after it. Off by default: one device flush per write costs 17-40x depending on
-# payload (3283 -> 85 writes/s for 4 KiB on an SSD), and lowdb does not do it
-# either. Turn it on when a crash must not be able to leave a truncated database
-# behind.
-fsync = []
-# Key-value adapters. Named for what they are, not for wasm: the feature
-# contains no wasm-specific code and pulls in no wasm dependencies.
-browser = []
+async = ["dep:tokio"]
+# These two build finished programs and libraries, which edit files they did not
+# write, so they keep the order of keys and every digit of numbers. For library
+# users that is their own choice: it applies to every crate in the build.
+cli = ["serde_json/preserve_order", "serde_json/arbitrary_precision"]
+ffi = ["serde_json/preserve_order", "serde_json/arbitrary_precision"]
 
-# `ffi` and `browser` are off by default, so without this docs.rs would publish
-# docs with the `ffi` and browser-adapter modules missing entirely.
-[package.metadata.docs.rs]
-all-features = true
+[dependencies]
+serde = "1.0.230"
+# The default float parser is faster, but can be off by the last bit.
+serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+tokio = { version = "1.55.0", features = ["rt", "sync"], optional = true }
+
+[dev-dependencies]
+futures-util = { version = "0.3.34", default-features = false, features = ["std"] }
+serde = { version = "1.0.230", features = ["derive"] }
+tempfile = "3.27.0"
+tokio = { version = "1.55.0", features = ["macros", "rt-multi-thread", "time"] }
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

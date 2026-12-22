@@ -1,34 +1,33 @@
 [build-system]
-# 1.14 is the first maturin that knows about pyo3 0.29's `target_abi` build
-# parameter and its Windows raw-dylib import-lib handling.
 requires = ["maturin>=1.14,<2.0"]
 build-backend = "maturin"
 
 [project]
 name = "rufdb"
-description = "A fast, file-system based JSON database written in Rust"
+description = "A small JSON database in a file you can read. Atomic writes, transactions across processes."
+readme = "README.md"
 license = "MIT"
+license-files = ["LICENSE"]
+authors = [{ name = "Satvik Jagannath" }]
+keywords = ["database", "json", "file", "embedded", "atomic", "tinydb", "lowdb"]
 requires-python = ">=3.11"
-authors = [{ name = "rufdb contributors" }]
-keywords = ["database", "json", "file", "lowdb", "rust"]
-# Inherited from Cargo.toml so the version lives in exactly one place.
 dynamic = ["version"]
 classifiers = [
-    "Programming Language :: Rust",
-    "Programming Language :: Python :: 3",
-    "Programming Language :: Python :: 3 :: Only",
-    "Programming Language :: Python :: 3.11",
-    "Programming Language :: Python :: 3.12",
-    "Programming Language :: Python :: 3.13",
-    "Programming Language :: Python :: 3.14",
-    "Programming Language :: Python :: Implementation :: CPython",
-    "Development Status :: 3 - Alpha",
+    "Development Status :: 5 - Production/Stable",
     "Intended Audience :: Developers",
+    "Programming Language :: Python :: 3 :: Only",
+    "Programming Language :: Python :: Implementation :: CPython",
+    "Programming Language :: Rust",
     "Topic :: Database",
     "Typing :: Typed",
 ]
 
+[project.urls]
+Homepage = "https://satvikmaker.github.io/rufdb/"
+Source = "https://github.com/satvikmaker/rufdb"
+Changelog = "https://github.com/satvikmaker/rufdb/blob/main/CHANGELOG.md"
+Issues = "https://github.com/satvikmaker/rufdb/issues"
+
 [tool.maturin]
-# Falls through to `[lib] name` anyway; stated so the `rufdb` distribution
-# shipping a `rufdb_py` module is a deliberate choice, not an accident.
-module-name = "rufdb_py"
+python-source = "python"
+module-name = "rufdb._native"
