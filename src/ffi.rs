@@ -94,6 +94,11 @@ unsafe fn text<'a>(pointer: *const c_char, name: &str) -> Result<&'a str, Failur
         })
 }
 
+unsafe fn value(pointer: *const c_char, name: &str) -> Result<Value, Failure> {
+    let text = unsafe { text(pointer, name) }?;
+    Ok(json::parse(text)?)
+}
+
 /// Load the JSON file at `path`, or start from `default_json` if there is none.
 /// Returns null on failure.
 ///
@@ -104,7 +109,7 @@ unsafe fn text<'a>(pointer: *const c_char, name: &str) -> Result<&'a str, Failur
 pub unsafe extern "C" fn rufdb_open(path: *const c_char, default_json: *const c_char) -> *mut Db {
     record(|| {
         let path = unsafe { text(path, "path") }?;
-        let default_data: Value = json::parse(unsafe { text(default_json, "default_json") }?)?;
+        let default_data = unsafe { value(default_json, "default_json") }?;
         Ok(Box::new(crate::open(path, default_data)?))
     })
     .map_or(ptr::null_mut(), Box::into_raw)
@@ -160,7 +165,7 @@ pub unsafe extern "C" fn rufdb_get_data(db: *const Db) -> *mut c_char {
 pub unsafe extern "C" fn rufdb_set_data(db: *mut Db, json: *const c_char) -> Status {
     status(record(|| {
         let db = unsafe { db.as_mut() }.ok_or_else(|| null_argument("db"))?;
-        db.data = json::parse(unsafe { text(json, "json") }?)?;
+        db.data = unsafe { value(json, "json") }?;
         Ok(())
     }))
 }
@@ -175,7 +180,7 @@ pub unsafe extern "C" fn rufdb_set_data(db: *mut Db, json: *const c_char) -> Sta
 pub unsafe extern "C" fn rufdb_patch(db: *mut Db, patch_json: *const c_char) -> Status {
     status(record(|| {
         let db = unsafe { db.as_mut() }.ok_or_else(|| null_argument("db"))?;
-        let patch: Value = json::parse(unsafe { text(patch_json, "patch_json") }?)?;
+        let patch = unsafe { value(patch_json, "patch_json") }?;
         Ok(db.transaction(|data| {
             json_merge_patch(data, &patch);
             Ok(())
