@@ -142,6 +142,14 @@ async fn the_async_database_behaves_the_same() {
     assert_eq!(full.data, 1);
 }
 
+/// So that a type of yours with a database in it can derive `Debug`.
+#[test]
+fn databases_can_be_printed() {
+    let db = LowSync::new(JsonFileSync::new("db.json"), vec![1]);
+    let text = format!("{db:?}");
+    assert!(text.contains("db.json") && text.contains("[1]"), "{text}");
+}
+
 /// A browser's storage when its quota is used up.
 struct FullStorage;
 

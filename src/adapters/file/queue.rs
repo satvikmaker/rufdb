@@ -1,3 +1,4 @@
+use std::fmt;
 use std::fs::File;
 use std::panic::resume_unwind;
 use std::path::{Path, PathBuf};
@@ -62,6 +63,15 @@ pub(super) async fn blocking<R: Send + 'static>(
         Err(_) => Err(Error::custom(
             "the Tokio runtime shut down before the file was touched",
         )),
+    }
+}
+
+impl fmt::Debug for TextFile {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("TextFile")
+            .field("path", &self.file.path)
+            .field("durable", &self.durable)
+            .finish_non_exhaustive()
     }
 }
 

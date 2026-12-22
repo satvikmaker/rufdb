@@ -31,6 +31,9 @@ required-features = ["cli"]
 name = "ffi"
 required-features = ["ffi"]
 
+[lints.rust]
+missing_debug_implementations = "warn"
+
 [features]
 default = ["async"]
 async = ["dep:tokio"]

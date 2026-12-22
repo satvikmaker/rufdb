@@ -17,6 +17,7 @@ use crate::adapter::Adapter;
 ///
 /// Every write replaces the file atomically; see
 /// [`TextFileSync`](super::TextFileSync).
+#[derive(Debug)]
 pub struct JsonFileSync<T>(DataFileSync<T>);
 
 impl<T: Serialize + DeserializeOwned> JsonFileSync<T> {
@@ -55,6 +56,7 @@ impl<T> SyncAdapter<T> for JsonFileSync<T> {
 /// The async counterpart of [`JsonFileSync`]. Writes follow the rules of
 /// [`TextFile`](super::TextFile).
 #[cfg(feature = "async")]
+#[derive(Debug)]
 pub struct JsonFile<T>(DataFile<T>);
 
 #[cfg(feature = "async")]

@@ -5,6 +5,7 @@ use crate::error::Error;
 
 /// Keeps a copy of the data in memory. For tests, and for state that need not
 /// outlive the process.
+#[derive(Debug)]
 pub struct MemorySync<T>(Mutex<Option<T>>);
 
 impl<T> MemorySync<T> {
@@ -38,6 +39,7 @@ impl<T: Clone> SyncAdapter<T> for MemorySync<T> {
 }
 
 /// The async counterpart of [`MemorySync`]. Works on any executor.
+#[derive(Debug)]
 pub struct Memory<T>(MemorySync<T>);
 
 impl<T> Memory<T> {

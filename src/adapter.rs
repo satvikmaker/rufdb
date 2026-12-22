@@ -1,9 +1,17 @@
+use std::fmt;
+
 use crate::error::Error;
 
 /// Holds an adapter's lock until dropped.
 #[must_use = "dropping the guard releases the lock"]
 pub struct LockGuard {
     _held: Box<dyn Send>,
+}
+
+impl fmt::Debug for LockGuard {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("LockGuard").finish_non_exhaustive()
+    }
 }
 
 impl LockGuard {

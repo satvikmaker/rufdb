@@ -33,6 +33,7 @@ use crate::error::Error;
 /// # Ok(())
 /// # }
 /// ```
+#[derive(Debug)]
 pub struct LowSync<T, A = JsonFileSync<T>> {
     pub adapter: A,
     pub data: T,
@@ -120,6 +121,7 @@ impl<T, A: SyncAdapter<T>> LowSync<T, A> {
 /// # Ok(())
 /// # }
 /// ```
+#[derive(Debug)]
 pub struct Low<T, #[cfg(feature = "async")] A = JsonFile<T>, #[cfg(not(feature = "async"))] A> {
     pub adapter: A,
     pub data: T,

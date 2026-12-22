@@ -46,6 +46,7 @@ pub trait StorageBackend {
 /// # Ok(())
 /// # }
 /// ```
+#[derive(Debug)]
 pub struct WebStorage<T, S> {
     key: String,
     backend: S,

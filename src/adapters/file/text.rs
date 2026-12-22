@@ -8,6 +8,7 @@ use crate::error::Error;
 ///
 /// Every write replaces the file atomically, keeps its permissions, and creates
 /// missing directories. If the path is a symlink, the link is replaced.
+#[derive(Debug)]
 pub struct TextFileSync {
     path: PathBuf,
     durable: bool,

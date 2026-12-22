@@ -1,3 +1,4 @@
+use std::fmt;
 use std::path::{Path, PathBuf};
 #[cfg(feature = "async")]
 use std::sync::Arc;
@@ -18,6 +19,12 @@ type Stringify<T> = dyn Fn(&T) -> Result<String, Error> + Send + Sync;
 struct Format<T> {
     parse: Box<Parse<T>>,
     stringify: Box<Stringify<T>>,
+}
+
+impl<T> fmt::Debug for Format<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("Format").finish_non_exhaustive()
+    }
 }
 
 impl<T> Format<T> {
@@ -48,6 +55,7 @@ impl<T> Format<T> {
 /// # Ok(())
 /// # }
 /// ```
+#[derive(Debug)]
 pub struct DataFileSync<T> {
     file: TextFileSync,
     format: Format<T>,
@@ -99,6 +107,7 @@ impl<T> SyncAdapter<T> for DataFileSync<T> {
 /// Files are read and parsed on Tokio's blocking thread pool. `stringify` runs
 /// on the caller's task, because it borrows the data.
 #[cfg(feature = "async")]
+#[derive(Debug)]
 pub struct DataFile<T> {
     file: TextFile,
     format: Arc<Format<T>>,
