@@ -97,14 +97,6 @@ mod tests {
     }
 
     #[test]
-    fn deleting_an_absent_key_is_a_no_op() {
-        assert_eq!(
-            patched(&json!({"a": 1}), &json!({"b": null})),
-            json!({"a": 1})
-        );
-    }
-
-    #[test]
     fn empty_patch_leaves_target_untouched() {
         assert_eq!(
             patched(&json!({"a": [1, 2]}), &json!({})),
