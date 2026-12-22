@@ -151,6 +151,6 @@ impl Adapter<String> for TextFile {
         let file = Arc::clone(&self.file);
         let lock = Arc::new(blocking(move || fs::lock(&file.path)).await?);
         *locked(&self.file.lock) = Arc::downgrade(&lock);
-        Ok(Box::new((lock, turn)))
+        Ok(LockGuard::new((lock, turn)))
     }
 }

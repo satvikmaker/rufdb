@@ -21,8 +21,7 @@ pub const MAX_DEPTH: usize = 127;
 pub enum Error {
     /// A filesystem operation failed.
     Io {
-        /// What was being attempted, such as `"read"` or `"replace"`.
-        op: &'static str,
+        op: Operation,
         path: PathBuf,
         source: Arc<io::Error>,
     },
@@ -38,6 +37,26 @@ pub enum Error {
     Custom(Arc<dyn StdError + Send + Sync>),
 }
 
+/// What rufdb was doing to a file when an [`Error::Io`] stopped it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Operation {
+    Read,
+    Write,
+    /// Taking the lock of a [transaction](crate::LowSync::transaction).
+    Lock,
+}
+
+impl fmt::Display for Operation {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(match self {
+            Self::Read => "read",
+            Self::Write => "write",
+            Self::Lock => "lock",
+        })
+    }
+}
+
 impl Error {
     /// Wrap a message, or any error type, from an adapter or closure of yours.
     ///
@@ -50,7 +69,7 @@ impl Error {
         Self::Custom(Arc::from(source.into()))
     }
 
-    pub(crate) fn io(op: &'static str, path: &Path, source: io::Error) -> Self {
+    pub(crate) fn io(op: Operation, path: &Path, source: io::Error) -> Self {
         Self::Io {
             op,
             path: path.to_owned(),

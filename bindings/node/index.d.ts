@@ -8,21 +8,21 @@ export interface Lock {
 /** Loads and stores the data of a {@link Low}. */
 export interface Adapter<T> {
   /** Load the data, or `null` if nothing is stored yet. */
-  read(): Promise<T | null>
+  read: () => Promise<T | null>
   /** Store the data, replacing what was there. */
-  write(data: T): Promise<void>
+  write: (data: T) => Promise<void>
   /** Keep other transactions out until the lock is released. */
-  lock?(): Promise<Lock>
+  lock?: () => Promise<Lock>
 }
 
 /** Loads and stores the data of a {@link LowSync}. */
 export interface SyncAdapter<T> {
   /** Load the data, or `null` if nothing is stored yet. */
-  read(): T | null
+  read: () => T | null
   /** Store the data, replacing what was there. */
-  write(data: T): void
+  write: (data: T) => void
   /** Keep other transactions out until the lock is released. */
-  lock?(): Lock
+  lock?: () => Lock
 }
 
 /** A database: your data in memory, and an adapter that loads and stores it. */
@@ -62,9 +62,10 @@ export class LowSync<T = unknown> {
    * with, in this process or another.
    *
    * `fn` gets the data as it is stored now. If it throws, or storing fails,
-   * neither the storage nor `data` changes.
+   * neither the storage nor `data` changes. It cannot be an async function: the
+   * transaction would end before it does.
    */
-  transaction<R>(fn: (data: T) => R): R
+  transaction<R>(fn: (data: T) => R extends PromiseLike<unknown> ? never : R): R
 }
 
 export interface FileOptions {
@@ -76,8 +77,8 @@ export interface FileOptions {
 }
 
 export interface Format<T> {
-  parse(text: string): T
-  stringify(data: T): string
+  parse: (text: string) => T
+  stringify: (data: T) => string
 }
 
 /** Keeps a string in a file, as is. Every write replaces the file atomically. */

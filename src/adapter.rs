@@ -3,7 +3,20 @@ use std::future::Future;
 use crate::error::Error;
 
 /// Holds an adapter's lock until dropped.
-pub type LockGuard = Box<dyn Send>;
+#[must_use = "dropping the guard releases the lock"]
+pub struct LockGuard {
+    _held: Box<dyn Send>,
+}
+
+impl LockGuard {
+    /// Hold a lock by keeping `held`, whose `Drop` releases it, such as a
+    /// locked [`File`](std::fs::File). Pass `()` if there is nothing to lock.
+    pub fn new(held: impl Send + 'static) -> Self {
+        Self {
+            _held: Box::new(held),
+        }
+    }
+}
 
 /// Loads and stores the data of a [`LowSync`](crate::LowSync).
 ///
@@ -23,7 +36,7 @@ pub trait SyncAdapter<T> {
     /// The default locks nothing, which is right for storage nobody else can
     /// reach.
     fn lock(&self) -> Result<LockGuard, Error> {
-        Ok(Box::new(()))
+        Ok(LockGuard::new(()))
     }
 }
 
@@ -55,6 +68,6 @@ pub trait Adapter<T> {
     /// Keep other writers' [transactions](crate::Low::transaction) out until
     /// the guard is dropped. The default locks nothing.
     fn lock(&self) -> impl Future<Output = Result<LockGuard, Error>> + Send {
-        std::future::ready(Ok(Box::new(()) as LockGuard))
+        std::future::ready(Ok(LockGuard::new(())))
     }
 }

@@ -5,14 +5,14 @@ use std::hash::{BuildHasher, RandomState};
 use std::io::{self, ErrorKind, Write};
 use std::path::{Path, PathBuf};
 
-use crate::error::Error;
+use crate::error::{Error, Operation};
 
 /// Read a text file, or `None` if it does not exist.
 pub(super) fn read(path: &Path) -> Result<Option<String>, Error> {
     match fs::read_to_string(path) {
         Ok(text) => Ok(Some(text)),
         Err(e) if e.kind() == ErrorKind::NotFound => Ok(None),
-        Err(e) => Err(Error::io("read", path, e)),
+        Err(e) => Err(Error::io(Operation::Read, path, e)),
     }
 }
 
@@ -27,7 +27,7 @@ pub(super) fn replace(path: &Path, text: &str, durable: bool) -> Result<(), Erro
         path,
         &format!("{:016x}.tmp", RandomState::new().hash_one(())),
     );
-    try_replace(path, &staging, text, durable).map_err(|e| Error::io("write", path, e))
+    try_replace(path, &staging, text, durable).map_err(|e| Error::io(Operation::Write, path, e))
 }
 
 fn try_replace(path: &Path, staging: &Path, text: &str, durable: bool) -> io::Result<()> {
@@ -123,7 +123,7 @@ pub(super) fn lock(path: &Path) -> Result<File, Error> {
     options.create(true).truncate(false).write(true);
     with_parent(path, || options.open(&lock_path))
         .and_then(|file| file.lock().map(|()| file))
-        .map_err(|e| Error::io("lock", &lock_path, e))
+        .map_err(|e| Error::io(Operation::Lock, &lock_path, e))
 }
 
 /// Run `open`, creating `path`'s directory first if that is what was missing.

@@ -8,7 +8,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread;
 
 use rufdb::adapters::{DataFileSync, JsonFileSync, MAX_DEPTH, TextFileSync};
-use rufdb::{Error, SyncAdapter};
+use rufdb::{Error, Operation, SyncAdapter};
 use serde_json::{Value, json};
 use tempfile::tempdir;
 
@@ -93,7 +93,16 @@ fn a_failed_write_changes_nothing_and_cleans_up() {
     let error = TextFileSync::new(&target)
         .write(&"text".into())
         .unwrap_err();
-    assert!(matches!(error, Error::Io { op: "write", .. }), "{error:?}");
+    assert!(
+        matches!(
+            error,
+            Error::Io {
+                op: Operation::Write,
+                ..
+            }
+        ),
+        "{error:?}"
+    );
     assert_eq!(error.path(), Some(target.as_path()));
     assert_eq!(names(dir.path()), ["target"]);
 }
