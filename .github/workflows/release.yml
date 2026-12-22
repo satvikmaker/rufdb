@@ -49,8 +49,10 @@ jobs:
     strategy:
       matrix:
         include:
-          - { target: aarch64-apple-darwin, os: macos-latest }
-          - { target: x86_64-apple-darwin, os: macos-latest }
+          # Built on Intel, because arm64 runners are scarce and everything after
+          # this waits for it. It is tested on arm64 below.
+          - { target: aarch64-apple-darwin, os: macos-15-intel }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
           - { target: aarch64-pc-windows-msvc, os: windows-latest }
           # glibc 2.17, so that old distributions work too.
@@ -155,7 +157,7 @@ jobs:
       matrix:
         include:
           - { target: aarch64-apple-darwin, os: macos-latest }
-          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-15-intel }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
           - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
           - { target: x86_64, os: ubuntu-latest, manylinux: '2014' }
@@ -169,12 +171,13 @@ jobs:
           python-version: '3.13'
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
+          maturin-version: v1.17.0
           target: ${{ matrix.target }}
           manylinux: ${{ matrix.manylinux }}
           args: --release --out dist
           working-directory: bindings/python
       - name: Test the wheel, where this machine can run it
-        if: matrix.target != 'x86_64-apple-darwin' && matrix.manylinux != 'musllinux_1_2'
+        if: matrix.manylinux != 'musllinux_1_2'
         shell: bash
         run: |
           pip install --no-index --find-links bindings/python/dist rufdb
@@ -193,6 +196,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
+          maturin-version: v1.17.0
           command: sdist
           args: --out dist
           working-directory: bindings/python

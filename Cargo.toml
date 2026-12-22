@@ -10,7 +10,7 @@ repository = "https://github.com/satvikmaker/rufdb"
 homepage = "https://satvikmaker.github.io/rufdb/"
 keywords = ["database", "json", "file", "lowdb", "embedded"]
 categories = ["database-implementations", "filesystem"]
-include = ["/src", "/tests", "/include", "/README.md", "/CHANGELOG.md", "/LICENSE"]
+include = ["/src/**/*.rs", "/tests/**/*.rs", "/include/*.h", "/README.md", "/CHANGELOG.md", "/LICENSE"]
 
 [package.metadata.docs.rs]
 all-features = true
