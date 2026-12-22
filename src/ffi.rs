@@ -111,7 +111,8 @@ pub unsafe extern "C" fn rufdb_open(path: *const c_char, default_json: *const c_
     .map_or(ptr::null_mut(), Box::into_raw)
 }
 
-/// Load the file again, dropping changes that were not written.
+/// Load the file again, dropping changes that were not written. If there is no
+/// file yet, the data stays as it is.
 ///
 /// # Safety
 ///
@@ -209,10 +210,11 @@ pub unsafe extern "C" fn rufdb_close(db: *mut Db) {
     }
 }
 
-/// Why the last call on this thread that can fail did, or null if it did not.
+/// Why the last call on this thread failed, or null if it succeeded. Calls that
+/// cannot fail, [`rufdb_close`] and [`rufdb_free_string`], do not count.
 ///
-/// The string belongs to rufdb and is valid until the next such call on this
-/// thread.
+/// The string belongs to rufdb and is valid until the next call on this thread
+/// that counts.
 #[unsafe(no_mangle)]
 pub extern "C" fn rufdb_last_error() -> *const c_char {
     LAST_ERROR.with_borrow(|error| error.as_ref().map_or(ptr::null(), |text| text.as_ptr()))

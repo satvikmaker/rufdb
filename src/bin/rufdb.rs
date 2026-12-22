@@ -29,8 +29,8 @@ A path is keys and array indexes joined by dots, like posts.0.title. Setting the
 index just past the end of an array appends to it. Values are JSON, so strings
 need quotes of their own: '\"text\"'.
 
-Edits are atomic, and keep the other values and the order of the keys. Any number of
-rufdb commands can edit a file at once.
+Edits are atomic, and keep the other values and the order of the keys. Any
+number of rufdb commands can edit a file at once.
 
 Examples:
   rufdb db.json init '{\"posts\": []}'
@@ -131,6 +131,7 @@ fn run(command: Command) -> Result<String, Error> {
         }
         Command::Set(file, path, value) => edit(&file, |data| set(data, &path, value))?,
         Command::Delete(file, path) => {
+            // Fails if there is no file, where `edit` would start from `{}`.
             read(&file)?;
             edit(&file, |data| delete(data, &path))?;
         }

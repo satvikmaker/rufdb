@@ -37,11 +37,13 @@ export class Low<T = unknown> {
   /** Change the data, then store it. */
   update(fn: (data: T) => unknown): Promise<void>
   /**
-   * Read, change and store as one step that no other transaction can interleave
-   * with, in this process or another.
+   * Read, change and store as one step. The adapter's `lock` keeps other
+   * transactions out, in this process or another. Of the adapters in this
+   * package, only the file ones have it.
    *
-   * `fn` gets the data as it is stored now. If it throws, or storing fails,
-   * neither the storage nor `data` changes.
+   * `fn` gets the data as it is stored now, or a copy of `data` if nothing is
+   * stored yet. If it throws, or storing fails, neither the storage nor `data`
+   * changes.
    */
   transaction<R>(fn: (data: T) => R | Promise<R>): Promise<R>
 }
@@ -58,11 +60,13 @@ export class LowSync<T = unknown> {
   /** Change the data, then store it. */
   update(fn: (data: T) => unknown): void
   /**
-   * Read, change and store as one step that no other transaction can interleave
-   * with, in this process or another.
+   * Read, change and store as one step. The adapter's `lock` keeps other
+   * transactions out, in this process or another. Of the adapters in this
+   * package, only the file ones have it.
    *
-   * `fn` gets the data as it is stored now. If it throws, or storing fails,
-   * neither the storage nor `data` changes.
+   * `fn` gets the data as it is stored now, or a copy of `data` if nothing is
+   * stored yet. If it throws, or storing fails, neither the storage nor `data`
+   * changes.
    */
   transaction<R>(fn: (data: T) => R): R
 }

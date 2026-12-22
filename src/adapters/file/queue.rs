@@ -39,7 +39,8 @@ struct Shared {
 struct Queue {
     newest: u64,
     waiting: Option<String>,
-    /// The newest write the last one to finish covered, and how it went.
+    /// The newest write that has finished, and how it went. It stands for every
+    /// older one.
     finished: u64,
     outcome: Result<(), Error>,
 }

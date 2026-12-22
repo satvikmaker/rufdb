@@ -61,8 +61,9 @@ class Database(Generic[T]):
         >>> with db.transaction() as data:
         ...     data["visits"] += 1
 
-        The block gets the data as it is in the file now. If the block raises,
-        neither the file nor `data` changes.
+        The block gets the data as it is in the file now, or a copy of `data` if
+        there is no file yet. If the block raises, neither the file nor `data`
+        changes.
         """
         with _native.Lock(self._path):
             text = _native.read_text(self._path)

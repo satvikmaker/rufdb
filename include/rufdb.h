@@ -33,7 +33,8 @@ rufdb_db *rufdb_open(const char *path, const char *default_json);
 /* Release a database. Changes that were not written are lost. */
 void rufdb_close(rufdb_db *db);
 
-/* Load the file again, dropping changes that were not written. */
+/* Load the file again, dropping changes that were not written. If there is no
+ * file yet, the data stays as it is. */
 int32_t rufdb_read(rufdb_db *db);
 
 /* Replace the file with the data, atomically. */
@@ -52,8 +53,9 @@ int32_t rufdb_set_data(rufdb_db *db, const char *json);
  * neither the file nor the data in memory changes. */
 int32_t rufdb_patch(rufdb_db *db, const char *patch_json);
 
-/* Why the last call on this thread that can fail did, or NULL if it did not.
- * Valid until the next such call on this thread. Do not free it. */
+/* Why the last call on this thread failed, or NULL if it succeeded. Calls that
+ * cannot fail, rufdb_close() and rufdb_free_string(), do not count. Valid until
+ * the next call on this thread that counts. Do not free it. */
 const char *rufdb_last_error(void);
 
 #ifdef __cplusplus

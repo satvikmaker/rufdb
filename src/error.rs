@@ -14,12 +14,13 @@ use std::sync::Arc;
 pub enum Error {
     /// A filesystem operation failed.
     Io {
-        /// What was being attempted, such as `"read"` or `"replace"`.
+        /// What was being attempted: `"read"`, `"write"` or `"lock"`.
         op: &'static str,
         path: PathBuf,
         source: Arc<io::Error>,
     },
-    /// The text is not valid JSON, or does not match the type being loaded.
+    /// The text is not valid JSON or does not match the type being loaded, or
+    /// the data cannot be written as JSON.
     Json {
         /// The file the text came from, when it came from one.
         path: Option<PathBuf>,
@@ -66,7 +67,7 @@ impl Error {
         self
     }
 
-    /// The file this error is about, if it is about one.
+    /// The file the error names, if it names one.
     pub fn path(&self) -> Option<&Path> {
         match self {
             Self::Io { path, .. } => Some(path),
@@ -84,8 +85,8 @@ impl Error {
     }
 }
 
-/// The message includes the cause: the C API and the bindings have nothing but
-/// this text to show.
+/// The message includes the cause: the C API and the command line have no other
+/// text to show.
 impl fmt::Display for Error {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match self {

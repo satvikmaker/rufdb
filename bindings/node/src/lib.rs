@@ -1,7 +1,7 @@
 //! The native half of the `rufdb` npm package: files, and nothing else.
 //!
-//! `index.js` builds the public API on top. JSON is left to V8, which is faster
-//! at producing JavaScript values than any native code can be.
+//! `index.js` builds the public API on top. JSON is left to V8, which builds
+//! JavaScript values without a native call for each.
 
 use std::io::ErrorKind;
 
@@ -11,7 +11,8 @@ use napi_derive::napi;
 use rufdb::adapters;
 use rufdb::{Adapter, LockGuard, SyncAdapter};
 
-/// Give the error the `code` and `path` that Node's own `fs` errors have.
+/// Give the error the `code` and `path` that Node's own `fs` errors have. Any
+/// kind not listed here gets `EIO`.
 fn js_error(env: &Env, error: &rufdb::Error) -> Error {
     let code = match error.io_kind() {
         Some(ErrorKind::NotFound) => "ENOENT",

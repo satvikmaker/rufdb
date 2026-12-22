@@ -1,5 +1,5 @@
 // lowdb 7.0.1's own tests for Low, Memory, TextFile and JSONFile, unchanged but
-// for the imports, the TypeScript annotations and a few comments.
+// for the imports, the TypeScript annotations and the comments.
 // Copyright (c) 2021 typicode. MIT License.
 // https://github.com/typicode/lowdb/tree/v7.0.1/src
 

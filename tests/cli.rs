@@ -106,7 +106,7 @@ fn set_creates_what_is_missing() {
 #[test]
 fn delete_removes_one_thing() {
     let cli = Cli::new();
-    cli.ok(&["db.json", "init", r#"{"z":1,"list":[1,2,3],"a":2,"m":3}"#]);
+    cli.ok(&["db.json", "init", r#"{"z":1,"a":2,"list":[1,2,3],"m":3}"#]);
     cli.ok(&["db.json", "delete", "list.1"]);
     cli.ok(&["db.json", "delete", "a"]);
     assert_eq!(cli.contents(), r#"{"z":1,"list":[1,3],"m":3}"#);
