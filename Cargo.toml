@@ -23,7 +23,6 @@ crate-type = ["lib"]
 
 [[bin]]
 name = "rufdb"
-path = "src/bin/rufdb.rs"
 required-features = ["cli"]
 
 [[test]]
