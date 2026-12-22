@@ -1,0 +1,148 @@
+---
+// One file, written to in turn by three programs. Every line of the file knows
+// which of them wrote it.
+const writers = [
+  { name: 'Node.js', code: "await db.update(({ posts }) =>\n  posts.push({ title: 'Hello' }))" },
+  { name: 'Python', code: 'with db.transaction() as data:\n    data["posts"][0]["views"] = 1' },
+  { name: 'Shell', code: "rufdb db.json set theme '\"dark\"'" }
+]
+const lines: [text: string, writer: number, comma?: number][] = [
+  ['{', 0],
+  ['  "posts": [', 0],
+  ['    {', 0],
+  ['      "title": "Hello"', 0, 1],
+  ['      "views": 1', 1],
+  ['    }', 0],
+  ['  ]', 0, 2],
+  ['  "theme": "dark"', 2],
+  ['}', 0]
+]
+---
+
+<div class="one-file" data-writer="2">
+  <div class="writers">
+    {
+      writers.map(({ name, code }, i) => (
+        <button type="button" data-writer={i} aria-pressed={String(i === 2)}>
+          <span>{name}</span>
+          <code>{code}</code>
+        </button>
+      ))
+    }
+  </div>
+  <figure>
+    <figcaption>db.json</figcaption>
+    <pre>{
+      lines.map(([text, writer, comma]) => (
+        <span class="row" data-writer={writer}>{text}{comma !== undefined && <i data-writer={comma}>,</i>}{'\n'}</span>
+      ))
+    }</pre>
+  </figure>
+</div>
+
+<script>
+  const root = document.querySelector<HTMLElement>('.one-file')!
+  const buttons = [...root.querySelectorAll('button')]
+  const pieces = [...root.querySelectorAll<HTMLElement>('[data-writer]:not(button)')]
+
+  function show(step: number) {
+    root.dataset.writer = String(step)
+    buttons.forEach((button, i) => button.setAttribute('aria-pressed', String(i === step)))
+    for (const piece of pieces) {
+      const writer = Number(piece.dataset.writer)
+      piece.classList.toggle('unwritten', writer > step)
+      piece.classList.toggle('written', writer === step)
+    }
+  }
+
+  let timers: number[] = []
+  buttons.forEach((button, i) =>
+    button.addEventListener('click', () => {
+      timers.forEach(clearTimeout)
+      show(i)
+    })
+  )
+
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    show(2)
+  } else {
+    show(0)
+    timers = [1, 2].map(step => window.setTimeout(show, step * 1600, step))
+  }
+</script>
+
+<style>
+  .one-file {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    border: 1px solid var(--line);
+    border-radius: 10px;
+    background: var(--panel);
+    overflow: hidden;
+  }
+  .writers {
+    display: grid;
+  }
+  button {
+    display: grid;
+    gap: 0.35rem;
+    padding: 0.8rem 1.1rem;
+    border: 0;
+    border-bottom: 1px solid var(--line);
+    border-inline-start: 3px solid transparent;
+    background: none;
+    color: var(--sl-color-white);
+    font: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
+  button span {
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  button code {
+    font-size: 0.82rem;
+    line-height: 1.55;
+    white-space: pre;
+    overflow-x: auto;
+  }
+  button[aria-pressed='true'] {
+    border-inline-start-color: var(--sl-color-accent);
+    background: var(--written);
+  }
+  button:focus-visible {
+    outline: 2px solid var(--sl-color-accent);
+    outline-offset: -3px;
+  }
+  figure {
+    margin: 0;
+    padding: 0.9rem 0 1.1rem;
+  }
+  figcaption {
+    padding: 0 1.1rem 0.5rem;
+    font-family: var(--sl-font-mono);
+    font-size: 0.8rem;
+    color: var(--muted);
+  }
+  pre {
+    margin: 0;
+    font-family: var(--sl-font-mono);
+    font-size: 0.88rem;
+    line-height: 1.65;
+    color: var(--sl-color-white);
+  }
+  .row {
+    display: block;
+    padding-inline: 1.1rem;
+    transition: background 0.4s;
+  }
+  i {
+    font-style: normal;
+  }
+  .unwritten {
+    visibility: hidden;
+  }
+  .row.written {
+    background: var(--written);
+  }
+</style>
