@@ -1,4 +1,7 @@
 use crate::adapter::{Adapter, SyncAdapter};
+#[cfg(feature = "async")]
+use crate::adapters::JsonFile;
+use crate::adapters::JsonFileSync;
 use crate::error::Error;
 
 /// A database: your data in memory, and an adapter that loads and stores it.
@@ -16,7 +19,21 @@ use crate::error::Error;
 /// # Ok(())
 /// # }
 /// ```
-pub struct LowSync<T, A> {
+///
+/// The adapter is a JSON file unless the type names another, so what
+/// [`open`](crate::open) returns is a `LowSync<T>`:
+///
+/// ```no_run
+/// struct App {
+///     visits: rufdb::LowSync<u64>,
+/// }
+///
+/// # fn main() -> Result<(), rufdb::Error> {
+/// let app = App { visits: rufdb::open("visits.json", 0)? };
+/// # Ok(())
+/// # }
+/// ```
+pub struct LowSync<T, A = JsonFileSync<T>> {
     pub adapter: A,
     pub data: T,
 }
@@ -88,7 +105,8 @@ impl<T, A: SyncAdapter<T>> LowSync<T, A> {
     }
 }
 
-/// The async counterpart of [`LowSync`].
+/// The async counterpart of [`LowSync`]. A `Low<T>` is what
+/// [`open_async`](crate::open_async) returns.
 ///
 /// ```
 /// use rufdb::Low;
@@ -100,7 +118,7 @@ impl<T, A: SyncAdapter<T>> LowSync<T, A> {
 /// # Ok(())
 /// # }
 /// ```
-pub struct Low<T, A> {
+pub struct Low<T, #[cfg(feature = "async")] A = JsonFile<T>, #[cfg(not(feature = "async"))] A> {
     pub adapter: A,
     pub data: T,
 }
