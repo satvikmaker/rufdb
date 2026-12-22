@@ -1,19 +1,24 @@
 [package]
 name = "rufdb-node"
-version = "0.1.0"
-edition = "2021"
+version = "0.2.0"
+edition = "2024"
+# napi 3.x requires 1.88; the root crate is 1.85. The skew is deliberate —
+# do not "align" them. Anything building this binding needs >= 1.88.
+rust-version = "1.88"
 description = "Node.js bindings for rufdb — a fast, file-system based JSON database"
 license = "MIT"
+# Ships via npm / PyPI, not crates.io. Without this, `cargo publish` fails with
+# a confusing "dependency `rufdb` does not specify a version" error.
+publish = false
 
 [lib]
 crate-type = ["cdylib"]
 
 [dependencies]
-napi = { version = "2", features = ["napi6", "serde-json"] }
-napi-derive = "2"
+napi = { version = "3.12.1", features = ["napi6", "serde-json"] }
+napi-derive = "3.6.3"
 rufdb = { path = "../..", default-features = false }
-serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = "1.0.151"
 
 [build-dependencies]
-napi-build = "2"
+napi-build = "2.4.1"

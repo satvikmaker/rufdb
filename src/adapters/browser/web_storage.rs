@@ -1,9 +1,10 @@
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 use std::marker::PhantomData;
 
+use crate::adapters::{check_depth, parse_json};
 use crate::core::adapter::SyncAdapter;
-use crate::RufDbError;
+use crate::error::RufDbError;
 
 /// Trait abstracting a key-value string storage backend.
 ///
@@ -46,16 +47,20 @@ pub trait StorageBackend: Send + Sync {
 /// ```
 pub struct WebStorage<T>
 where
-    T: Serialize + DeserializeOwned + Send + Sync,
+    T: Serialize + DeserializeOwned,
 {
     key: String,
     storage: Box<dyn StorageBackend>,
-    _marker: PhantomData<T>,
+    /// `fn(T) -> T` rather than plain `T`: this adapter stores a serialized
+    /// string, never a `T`, so it should not inherit `T`'s auto-traits. The
+    /// function-pointer form is always `Send + Sync` and keeps `T` invariant,
+    /// matching `read() -> Option<T>` / `write(&T)`.
+    _marker: PhantomData<fn(T) -> T>,
 }
 
 impl<T> WebStorage<T>
 where
-    T: Serialize + DeserializeOwned + Send + Sync,
+    T: Serialize + DeserializeOwned,
 {
     pub fn new<S: StorageBackend + 'static>(key: impl Into<String>, storage: S) -> Self {
         Self {
@@ -68,13 +73,16 @@ where
 
 impl<T> SyncAdapter<T> for WebStorage<T>
 where
-    T: Serialize + DeserializeOwned + Send + Sync,
+    T: Serialize + DeserializeOwned,
 {
     fn read(&self) -> Result<Option<T>, RufDbError> {
         match self.storage.get_item(&self.key) {
             None => Ok(None),
             Some(value) => {
-                let parsed = serde_json::from_str(&value).map_err(RufDbError::Json)?;
+                // The same depth-bounded parser the file adapters use. `write`
+                // enforces the same bound, so this never refuses a value the
+                // adapter itself stored.
+                let parsed = parse_json(&value)?;
                 Ok(Some(parsed))
             }
         }
@@ -83,7 +91,10 @@ where
     fn write(&self, data: &T) -> Result<(), RufDbError> {
         // Compact JSON — matches lowdb's WebStorage which uses
         // JSON.stringify(obj) without pretty-printing
-        let json = serde_json::to_string(data).map_err(RufDbError::Json)?;
+        let json = serde_json::to_string(data).map_err(RufDbError::from)?;
+        // Bounds what reaches storage, not `serde_json`'s recursion while
+        // serializing — see `json_file::stringify_json` for the full note.
+        check_depth(&json)?;
         self.storage.set_item(&self.key, &json);
         Ok(())
     }

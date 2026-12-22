@@ -1,24 +1,26 @@
 use crate::core::adapter::{Adapter, SyncAdapter};
-use crate::RufDbError;
+use crate::error::RufDbError;
 
 /// Async database instance — equivalent to lowdb's `Low<T>` class.
 ///
-/// Holds a reference to an async adapter and the in-memory data.
-/// All reads and writes go through the adapter.
+/// Owns the adapter and the in-memory data; all reads and writes go through
+/// the adapter.
 ///
 /// # Example
-/// ```ignore
+/// ```
 /// use rufdb::{Low, adapters::Memory};
 /// use serde::{Serialize, Deserialize};
 ///
 /// #[derive(Serialize, Deserialize, Clone, Default)]
 /// struct Data { posts: Vec<String> }
 ///
-/// let adapter = Memory::new();
-/// let mut db = Low::new(adapter, Data::default());
+/// # async fn example() -> Result<(), rufdb::RufDbError> {
+/// let mut db = Low::new(Memory::new(), Data::default());
 /// db.read().await?;
 /// db.data.posts.push("hello".into());
 /// db.write().await?;
+/// # Ok(())
+/// # }
 /// ```
 pub struct Low<T, A>
 where
@@ -65,10 +67,18 @@ where
     /// Mutate data in-place with a closure, then write.
     ///
     /// Equivalent to lowdb's `db.update(fn)`:
-    /// ```ignore
+    /// ```
+    /// # use rufdb::{Low, adapters::Memory};
+    /// # use serde::{Serialize, Deserialize};
+    /// # #[derive(Serialize, Deserialize, Clone, Default)]
+    /// # struct Data { posts: Vec<String> }
+    /// # async fn example() -> Result<(), rufdb::RufDbError> {
+    /// # let mut db = Low::new(Memory::new(), Data::default());
     /// db.update(|data| {
     ///     data.posts.push("new post".into());
     /// }).await?;
+    /// # Ok(())
+    /// # }
     /// ```
     pub async fn update<F>(&mut self, f: F) -> Result<(), RufDbError>
     where
@@ -84,7 +94,6 @@ where
 /// Same API as `Low<T, A>` but all operations are synchronous.
 pub struct LowSync<T, A>
 where
-    T: Send + Sync,
     A: SyncAdapter<T>,
 {
     pub adapter: A,
@@ -93,7 +102,6 @@ where
 
 impl<T, A> LowSync<T, A>
 where
-    T: Send + Sync,
     A: SyncAdapter<T>,
 {
     /// Create a new sync database with the given adapter and default data.

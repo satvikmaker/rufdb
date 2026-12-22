@@ -1,11 +1,12 @@
 use std::path::Path;
 
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use crate::adapters::memory::MemorySync;
+use crate::core::adapter::SyncAdapter;
 use crate::core::low::LowSync;
-use crate::RufDbError;
+use crate::error::RufDbError;
 
 #[cfg(feature = "async")]
 use crate::adapters::JSONFile;
@@ -14,18 +15,20 @@ use crate::adapters::JSONFileSync;
 #[cfg(feature = "async")]
 use crate::adapters::memory::Memory;
 #[cfg(feature = "async")]
+use crate::core::adapter::Adapter;
+#[cfg(feature = "async")]
 use crate::core::low::Low;
 
 /// Check whether we're running in a test environment.
 ///
-/// Mirrors lowdb's `process.env.NODE_ENV === 'test'` behavior.
-/// Checks the `RUFDB_TEST_MODE` environment variable. When set to `"1"` or
-/// `"true"`, presets will use in-memory adapters instead of file I/O.
+/// Mirrors lowdb's `process.env.NODE_ENV === 'test'` behavior: when
+/// `RUFDB_TEST_MODE` is `"1"` or `"true"` (case-insensitive), the `_auto`
+/// presets use in-memory adapters instead of touching the filesystem.
 ///
-/// This is also automatically true when running under `cargo test`
-/// (detected via the `cfg!(test)` flag at the call site), but since
-/// presets are called from integration tests (outside the crate), we
-/// rely on the env var for external consumers.
+/// The environment variable is the *only* signal. There is deliberately no
+/// `cfg!(test)` fallback: presets are generally called from integration tests
+/// and downstream crates, where `cfg(test)` is not set for this crate anyway,
+/// so such a check would fire almost nowhere it was wanted.
 fn is_test_env() -> bool {
     match std::env::var("RUFDB_TEST_MODE") {
         Ok(val) => val == "1" || val.eq_ignore_ascii_case("true"),
@@ -42,16 +45,19 @@ fn is_test_env() -> bool {
 /// `RUFDB_TEST_MODE=1`), use [`json_file_preset_auto`] instead.
 ///
 /// # Example
-/// ```ignore
+/// ```
 /// use rufdb::presets::json_file_preset;
 /// use serde::{Serialize, Deserialize};
 ///
 /// #[derive(Serialize, Deserialize, Clone, Default)]
 /// struct Db { posts: Vec<String> }
 ///
+/// # async fn example() -> Result<(), rufdb::RufDbError> {
 /// let mut db = json_file_preset("db.json", Db::default()).await?;
 /// db.data.posts.push("hello".into());
 /// db.write().await?;
+/// # Ok(())
+/// # }
 /// ```
 #[cfg(feature = "async")]
 pub async fn json_file_preset<T, P>(
@@ -76,15 +82,12 @@ where
 pub async fn json_file_preset_auto<T, P>(
     filename: P,
     default_data: T,
-) -> Result<
-    Low<T, Box<dyn crate::Adapter<T>>>,
-    RufDbError,
->
+) -> Result<Low<T, Box<dyn Adapter<T>>>, RufDbError>
 where
     T: Serialize + DeserializeOwned + Send + Sync + Clone + 'static,
     P: AsRef<Path>,
 {
-    let adapter: Box<dyn crate::Adapter<T>> = if is_test_env() {
+    let adapter: Box<dyn Adapter<T>> = if is_test_env() {
         Box::new(Memory::new())
     } else {
         Box::new(JSONFile::new(filename))
@@ -103,7 +106,7 @@ pub fn json_file_sync_preset<T, P>(
     default_data: T,
 ) -> Result<LowSync<T, JSONFileSync<T>>, RufDbError>
 where
-    T: Serialize + DeserializeOwned + Send + Sync + Clone,
+    T: Serialize + DeserializeOwned + Clone,
     P: AsRef<Path>,
 {
     let adapter = JSONFileSync::new(filename);
@@ -120,15 +123,12 @@ where
 pub fn json_file_sync_preset_auto<T, P>(
     filename: P,
     default_data: T,
-) -> Result<
-    LowSync<T, Box<dyn crate::SyncAdapter<T>>>,
-    RufDbError,
->
+) -> Result<LowSync<T, Box<dyn SyncAdapter<T>>>, RufDbError>
 where
     T: Serialize + DeserializeOwned + Send + Sync + Clone + 'static,
     P: AsRef<Path>,
 {
-    let adapter: Box<dyn crate::SyncAdapter<T>> = if is_test_env() {
+    let adapter: Box<dyn SyncAdapter<T>> = if is_test_env() {
         Box::new(MemorySync::new())
     } else {
         Box::new(JSONFileSync::new(filename))

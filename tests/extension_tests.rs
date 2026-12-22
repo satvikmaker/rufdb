@@ -1,10 +1,10 @@
-/// Extension/composition test — equivalent to lowdb's Lodash test.
-///
-/// Demonstrates that rufdb's `Low` and `LowSync` can be wrapped and
-/// extended with additional functionality, similar to how lowdb supports
-/// `class LowWithLodash<T> extends Low<T>`.
-///
-/// In Rust, the idiomatic equivalent is wrapping in a newtype struct.
+//! Extension/composition test — equivalent to lowdb's Lodash test.
+//!
+//! Demonstrates that rufdb's `Low` and `LowSync` can be wrapped and
+//! extended with additional functionality, similar to how lowdb supports
+//! `class LowWithLodash<T> extends Low<T>`.
+//!
+//! In Rust, the idiomatic equivalent is wrapping in a newtype struct.
 use rufdb::{Low, LowSync, Memory, MemorySync};
 use serde::{Deserialize, Serialize};
 

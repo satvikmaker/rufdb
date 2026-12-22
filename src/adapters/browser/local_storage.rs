@@ -1,5 +1,5 @@
-use serde::de::DeserializeOwned;
 use serde::Serialize;
+use serde::de::DeserializeOwned;
 
 use super::web_storage::{StorageBackend, WebStorage};
 
@@ -15,7 +15,7 @@ impl LocalStorage {
     /// Create a `WebStorage<T>` adapter backed by the given storage.
     pub fn create<T, S>(key: impl Into<String>, storage: S) -> WebStorage<T>
     where
-        T: Serialize + DeserializeOwned + Send + Sync,
+        T: Serialize + DeserializeOwned,
         S: StorageBackend + 'static,
     {
         WebStorage::new(key, storage)

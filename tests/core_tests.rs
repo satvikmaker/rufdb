@@ -12,9 +12,6 @@ struct Post {
     id: u64,
     title: String,
 }
-
-// ── Low (async) with Memory adapter ──
-
 #[tokio::test]
 async fn low_new_sets_default_data() {
     let adapter = Memory::new();
@@ -48,7 +45,6 @@ async fn low_write_and_read_roundtrip() {
     db.data.count = 1;
     db.write().await.unwrap();
 
-    // Read it back
     db.data = TestData::default(); // Reset in-memory
     db.read().await.unwrap();
     assert_eq!(db.data.posts.len(), 1);
@@ -79,9 +75,6 @@ async fn low_update_mutates_and_writes() {
     db.read().await.unwrap();
     assert_eq!(db.data.posts[0].title, "From update");
 }
-
-// ── LowSync with MemorySync adapter ──
-
 #[test]
 fn low_sync_new_sets_default_data() {
     let adapter = MemorySync::new();

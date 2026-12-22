@@ -1,5 +1,5 @@
-/// Return-value tests — verifies that write() returns Ok(()) on success,
-/// matching lowdb's tests that check `equal(await memory.write(obj), undefined)`.
+//! Return-value tests — verifies that write() returns Ok(()) on success,
+//! matching lowdb's tests that check `equal(await memory.write(obj), undefined)`.
 use rufdb::{Adapter, Low, LowSync, Memory, MemorySync, SyncAdapter};
 use serde::{Deserialize, Serialize};
 
@@ -7,9 +7,6 @@ use serde::{Deserialize, Serialize};
 struct Data {
     value: i32,
 }
-
-// ── Memory adapter return values ──
-
 #[tokio::test]
 async fn memory_read_returns_none_initially() {
     let adapter = Memory::<Data>::new();
@@ -39,9 +36,6 @@ fn memory_sync_write_returns_ok() {
     let result = adapter.write(&data);
     assert!(result.is_ok());
 }
-
-// ── Low/LowSync write() return values ──
-
 #[tokio::test]
 async fn low_write_returns_ok() {
     let adapter = Memory::new();
@@ -73,9 +67,7 @@ fn low_sync_update_returns_ok() {
     let result = db.update(|d| d.value = 99);
     assert!(result.is_ok());
 }
-
-// ── TextFile/JSONFile return values ──
-
+#[cfg(feature = "async")]
 #[tokio::test]
 async fn text_file_write_returns_ok() {
     let dir = tempfile::TempDir::new().unwrap();
@@ -94,6 +86,7 @@ fn text_file_sync_write_returns_ok() {
     assert!(result.is_ok());
 }
 
+#[cfg(feature = "async")]
 #[tokio::test]
 async fn json_file_write_returns_ok() {
     let dir = tempfile::TempDir::new().unwrap();

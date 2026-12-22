@@ -1,22 +1,67 @@
 {
   "name": "@rufdb/node",
-  "version": "0.1.0",
-  "description": "Node.js bindings for rufdb — a fast, file-system based JSON database written in Rust",
+  "version": "0.2.0",
+  "description": "Node.js bindings for rufdb \u2014 a fast, file-system based JSON database written in Rust",
   "main": "index.js",
   "types": "index.d.ts",
   "license": "MIT",
-  "keywords": ["database", "json", "file", "lowdb", "rust", "native", "napi"],
+  "publishConfig": {
+    "access": "public"
+  },
+  "keywords": [
+    "database",
+    "json",
+    "file",
+    "lowdb",
+    "rust",
+    "native",
+    "napi"
+  ],
+  "engines": {
+    "node": ">= 22.13.0"
+  },
+  "devEngines": {
+    "runtime": {
+      "name": "node",
+      "version": "^22.13.0 || >= 24.0.0",
+      "onFail": "error"
+    }
+  },
+  "files": [
+    "index.js",
+    "index.d.ts",
+    "*.node",
+    "LICENSE"
+  ],
   "scripts": {
-    "build": "napi build --release",
-    "build:debug": "napi build"
+    "build": "napi build --platform --release",
+    "build:debug": "napi build --platform",
+    "test": "node --test",
+    "create-npm-dirs": "napi create-npm-dirs",
+    "artifacts": "napi artifacts",
+    "prepublishOnly": "napi build --platform --release"
   },
   "devDependencies": {
-    "@napi-rs/cli": "^2.0.0"
+    "@napi-rs/cli": "^3.8.6"
   },
   "napi": {
-    "name": "rufdb-node",
-    "triples": {
-      "defaults": true
-    }
+    "binaryName": "rufdb-node",
+    "dtsHeader": "/**\n * @rufdb/node \u2014 Node.js bindings for rufdb\n *\n * A fast, file-system based JSON database written in Rust.\n * Ports lowdb's model to a native addon. Note `getData()` returns a copy,\n * and `update()` takes an RFC 7396 merge patch rather than a callback.\n */\nexport type JsonValue =\n  | null\n  | boolean\n  | number\n  | string\n  | JsonValue[]\n  | { [key: string]: JsonValue }\n",
+    "targets": [
+      "x86_64-apple-darwin",
+      "aarch64-apple-darwin",
+      "x86_64-unknown-linux-gnu",
+      "aarch64-unknown-linux-gnu",
+      "x86_64-unknown-linux-musl",
+      "x86_64-pc-windows-msvc"
+    ]
+  },
+  "optionalDependencies": {
+    "@rufdb/node-darwin-x64": "0.2.0",
+    "@rufdb/node-darwin-arm64": "0.2.0",
+    "@rufdb/node-linux-x64-gnu": "0.2.0",
+    "@rufdb/node-linux-arm64-gnu": "0.2.0",
+    "@rufdb/node-linux-x64-musl": "0.2.0",
+    "@rufdb/node-win32-x64-msvc": "0.2.0"
   }
 }

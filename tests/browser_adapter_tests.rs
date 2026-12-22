@@ -1,14 +1,14 @@
-/// Browser adapter tests — tests for WebStorage, LocalStorage, SessionStorage.
-///
-/// Since we can't use real browser APIs in tests, we use a HashMap-based
-/// mock storage backend, matching lowdb's approach of mocking localStorage.
-#[cfg(feature = "wasm")]
+//! Browser adapter tests — tests for WebStorage, LocalStorage, SessionStorage.
+//!
+//! Since we can't use real browser APIs in tests, we use a HashMap-based
+//! mock storage backend, matching lowdb's approach of mocking localStorage.
+#[cfg(feature = "browser")]
 mod browser_tests {
-    use rufdb::adapters::browser::{LocalStorage, SessionStorage, StorageBackend, WebStorage};
     use rufdb::SyncAdapter;
+    use rufdb::adapters::browser::{LocalStorage, SessionStorage, StorageBackend, WebStorage};
     use serde::{Deserialize, Serialize};
     use std::collections::HashMap;
-    use std::sync::RwLock;
+    use std::sync::{Arc, RwLock};
 
     #[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
     struct TestData {
@@ -17,14 +17,21 @@ mod browser_tests {
 
     /// Mock storage backend using a HashMap — equivalent to lowdb's test mock.
     struct MockStorage {
-        data: RwLock<HashMap<String, String>>,
+        data: Arc<RwLock<HashMap<String, String>>>,
     }
 
     impl MockStorage {
         fn new() -> Self {
             Self {
-                data: RwLock::new(HashMap::new()),
+                data: Arc::new(RwLock::new(HashMap::new())),
             }
+        }
+
+        /// A second handle to the backing map. `WebStorage` takes ownership of
+        /// the backend, so without this a test can only observe what it can
+        /// read back — never what was actually stored.
+        fn contents(&self) -> Arc<RwLock<HashMap<String, String>>> {
+            Arc::clone(&self.data)
         }
     }
 
@@ -63,15 +70,53 @@ mod browser_tests {
     #[test]
     fn web_storage_uses_compact_json() {
         let storage = MockStorage::new();
+        let stored = storage.contents();
         let adapter = WebStorage::new("key", storage);
 
-        let data = TestData { a: 42 };
-        adapter.write(&data).unwrap();
+        adapter.write(&TestData { a: 42 }).unwrap();
 
-        // Read the raw stored value to verify compact JSON (no newlines)
-        // We can't easily access the backing store, so just verify roundtrip
-        let result = adapter.read().unwrap().unwrap();
-        assert_eq!(result, data);
+        // Inspect the raw stored string, not a round-trip: lowdb's WebStorage
+        // uses `JSON.stringify(obj)` with no indent, unlike the file adapters
+        // which pretty-print. A round-trip cannot tell the two apart.
+        let raw = stored
+            .read()
+            .unwrap()
+            .get("key")
+            .cloned()
+            .expect("adapter must store under the given key");
+        assert_eq!(raw, r#"{"a":42}"#, "WebStorage must store compact JSON");
+        assert!(
+            !raw.contains('\n'),
+            "compact JSON must not contain newlines"
+        );
+    }
+
+    /// `to_string` has no depth limit, so a capped reader would refuse to read
+    /// back what this adapter just wrote — the same asymmetry the file adapters
+    /// had. Storage backends are the other place that pairing appears.
+    #[test]
+    fn deeply_nested_values_survive_a_round_trip() {
+        use serde_json::Value;
+
+        fn nest(depth: usize) -> Value {
+            let mut value = Value::Null;
+            for _ in 0..depth {
+                let mut map = serde_json::Map::new();
+                map.insert("a".to_string(), value);
+                value = Value::Object(map);
+            }
+            value
+        }
+
+        let adapter = WebStorage::<Value>::new("deep", MockStorage::new());
+        let document = nest(118);
+
+        adapter.write(&document).expect("write should accept it");
+        let read_back = adapter
+            .read()
+            .expect("written but unreadable")
+            .expect("value must be present");
+        assert_eq!(read_back, document, "118-deep value did not survive");
     }
 
     #[test]

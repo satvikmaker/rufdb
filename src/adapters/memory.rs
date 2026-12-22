@@ -1,9 +1,7 @@
-use std::future::Future;
-use std::pin::Pin;
 use std::sync::RwLock;
 
-use crate::core::adapter::{Adapter, SyncAdapter};
-use crate::RufDbError;
+use crate::core::adapter::{Adapter, AdapterFuture, SyncAdapter};
+use crate::error::RufDbError;
 
 /// Async in-memory adapter — equivalent to lowdb's `Memory<T>`.
 ///
@@ -29,25 +27,19 @@ impl<T> Default for Memory<T> {
 
 impl<T> Adapter<T> for Memory<T>
 where
-    T: Clone + Send + Sync + 'static,
+    T: Clone + Send + Sync,
 {
-    fn read(&self) -> Pin<Box<dyn Future<Output = Result<Option<T>, RufDbError>> + Send + '_>> {
+    fn read(&self) -> AdapterFuture<'_, Option<T>> {
         Box::pin(async {
-            let guard = self
-                .data
-                .read()
-                .map_err(|e| RufDbError::Lock(e.to_string()))?;
+            let guard = self.data.read().map_err(|_| RufDbError::Lock)?;
             Ok(guard.clone())
         })
     }
 
-    fn write(&self, data: &T) -> Pin<Box<dyn Future<Output = Result<(), RufDbError>> + Send + '_>> {
+    fn write(&self, data: &T) -> AdapterFuture<'_, ()> {
         let cloned = data.clone();
         Box::pin(async move {
-            let mut guard = self
-                .data
-                .write()
-                .map_err(|e| RufDbError::Lock(e.to_string()))?;
+            let mut guard = self.data.write().map_err(|_| RufDbError::Lock)?;
             *guard = Some(cloned);
             Ok(())
         })
@@ -78,18 +70,12 @@ where
     T: Clone + Send + Sync,
 {
     fn read(&self) -> Result<Option<T>, RufDbError> {
-        let guard = self
-            .data
-            .read()
-            .map_err(|e| RufDbError::Lock(e.to_string()))?;
+        let guard = self.data.read().map_err(|_| RufDbError::Lock)?;
         Ok(guard.clone())
     }
 
     fn write(&self, data: &T) -> Result<(), RufDbError> {
-        let mut guard = self
-            .data
-            .write()
-            .map_err(|e| RufDbError::Lock(e.to_string()))?;
+        let mut guard = self.data.write().map_err(|_| RufDbError::Lock)?;
         *guard = Some(data.clone());
         Ok(())
     }

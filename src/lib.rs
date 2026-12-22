@@ -5,8 +5,13 @@
 //! Rust for maximum performance and can be used as:
 //!
 //! - A **Rust library** (`use rufdb::*`)
-//! - A **shared library** (C FFI via `librufdb.so`/`.dylib`/`.dll`) for Node.js, Python, etc.
+//! - A **C library**, behind the `ffi` feature, for any language with a C FFI
+//!   (the `ffi` module documents the build command — it is not produced by a
+//!   plain `cargo build`)
 //! - A **CLI tool** (`rufdb db.json get posts`)
+//!
+//! Native **Node.js** and **Python** bindings live in `bindings/`; they link
+//! this crate directly rather than going through the C layer.
 //!
 //! ## Quick Start
 //!
@@ -63,8 +68,9 @@
 //!
 //! ## Behavioral Differences from lowdb
 //!
-//! rufdb intentionally diverges from lowdb in three places where lowdb has
-//! known quirks. See `DIFFERENCES.md` at the repository root for full details.
+//! rufdb deliberately diverges from lowdb in several places. The three below
+//! are where lowdb has a known quirk; `DIFFERENCES.md` at the repository root
+//! is the full, authoritative list and covers the rest.
 //!
 //! 1. **`read()` uses `Option` not truthiness** — lowdb's `if (data)` discards
 //!    falsy values (`0`, `""`, `false`). rufdb only discards `None`.
@@ -76,27 +82,49 @@
 //! ## Architecture
 //!
 //! ```text
-//! ┌─────────────────────────────────────────┐
-//! │  Low<T, A> / LowSync<T, A>             │  ← Core database
-//! │  (data: T, adapter: A)                  │
-//! ├─────────────────────────────────────────┤
-//! │  Adapter<T> / SyncAdapter<T>            │  ← Trait interface
-//! ├────────────┬───────────┬────────────────┤
-//! │ JSONFile   │ DataFile  │   Memory       │  ← Concrete adapters
-//! │ (serde)    │ (custom)  │   (in-memory)  │
-//! ├────────────┼───────────┘                │
-//! │ TextFile   │  WebStorage (browser/WASM) │
-//! └────────────┴────────────────────────────┘
+//! ┌──────────────────────────────────────────────────┐
+//! │  Low<T, A> / LowSync<T, A>                       │  ← Core database
+//! │  (data: T, adapter: A)                           │
+//! ├──────────────────────────────────────────────────┤
+//! │  Adapter<T> / SyncAdapter<T>                     │  ← Trait interface
+//! ├───────────┬───────────────┬──────────────────────┤
+//! │  Memory   │  WebStorage   │  JSONFile            │  ← Adapters
+//! │ (in-mem)  │  (key-value)  │    └ DataFile        │
+//! │           │               │        └ TextFile    │
+//! └───────────┴───────────────┴──────────────────────┘
 //! ```
+//!
+//! The three file adapters are one composition stack, not alternatives:
+//! `JSONFile` adds serde to `DataFile`, which adds pluggable parse/stringify to
+//! `TextFile`, which does the atomic string I/O. The file and memory adapters
+//! each have a `*Sync` twin with the same shape; `WebStorage` is sync-only, as
+//! it is in lowdb.
 
-pub mod core;
 pub mod adapters;
-pub mod presets;
+mod core;
 mod error;
+mod merge;
+pub mod presets;
 
 #[cfg(feature = "ffi")]
 pub mod ffi;
 
-pub use error::RufDbError;
-pub use crate::core::{Adapter, SyncAdapter, Low, LowSync};
+pub use crate::core::{Adapter, AdapterFuture, Low, LowSync, SyncAdapter};
 pub use adapters::{Memory, MemorySync};
+pub use error::RufDbError;
+pub use merge::json_merge_patch;
+
+/// The database the C FFI layer and both language bindings all use: arbitrary
+/// JSON over a synchronous JSON-file adapter.
+///
+/// Deliberately not feature-gated. `ffi::DbHandle` is an alias of this rather
+/// than the other way round, because the `bindings/` crates depend on rufdb
+/// with `default-features = false` and so cannot name anything inside `ffi`.
+pub type JsonDb = LowSync<serde_json::Value, adapters::JSONFileSync<serde_json::Value>>;
+
+// Compile every Rust example in README.md as a doctest, so the README cannot
+// drift from the API. Gated on the features those examples use; run it with
+// `cargo test --all-features`.
+#[cfg(all(doctest, feature = "async", feature = "browser"))]
+#[doc = include_str!("../README.md")]
+struct ReadmeDoctests;

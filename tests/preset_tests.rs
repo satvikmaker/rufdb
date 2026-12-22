@@ -1,4 +1,6 @@
-use rufdb::presets::{json_file_preset, json_file_sync_preset};
+#[cfg(feature = "async")]
+use rufdb::presets::json_file_preset;
+use rufdb::presets::json_file_sync_preset;
 use serde::{Deserialize, Serialize};
 use tempfile::TempDir;
 
@@ -6,9 +8,6 @@ use tempfile::TempDir;
 struct Db {
     posts: Vec<String>,
 }
-
-// ── json_file_sync_preset ──
-
 #[test]
 fn sync_preset_creates_new_db_with_defaults() {
     let dir = TempDir::new().unwrap();
@@ -23,7 +22,6 @@ fn sync_preset_reads_existing_data() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("preset.json");
 
-    // Write some data first
     {
         let mut db = json_file_sync_preset(&path, Db::default()).unwrap();
         db.update(|data| {
@@ -42,9 +40,7 @@ fn sync_preset_reads_existing_data() {
     .unwrap();
     assert_eq!(db.data.posts, vec!["existing".to_string()]);
 }
-
-// ── json_file_preset (async) ──
-
+#[cfg(feature = "async")]
 #[tokio::test]
 async fn async_preset_creates_new_db_with_defaults() {
     let dir = TempDir::new().unwrap();
@@ -54,12 +50,12 @@ async fn async_preset_creates_new_db_with_defaults() {
     assert_eq!(db.data.posts.len(), 0);
 }
 
+#[cfg(feature = "async")]
 #[tokio::test]
 async fn async_preset_reads_existing_data() {
     let dir = TempDir::new().unwrap();
     let path = dir.path().join("async_preset.json");
 
-    // Write some data first
     {
         let mut db = json_file_preset(&path, Db::default()).await.unwrap();
         db.update(|data| {
@@ -73,9 +69,6 @@ async fn async_preset_reads_existing_data() {
     let db = json_file_preset(&path, Db::default()).await.unwrap();
     assert_eq!(db.data.posts, vec!["async existing".to_string()]);
 }
-
-// ── Full workflow test ──
-
 #[test]
 fn full_sync_workflow() {
     let dir = TempDir::new().unwrap();
@@ -102,6 +95,7 @@ fn full_sync_workflow() {
     );
 }
 
+#[cfg(feature = "async")]
 #[tokio::test]
 async fn full_async_workflow() {
     let dir = TempDir::new().unwrap();
