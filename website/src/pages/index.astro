@@ -256,7 +256,6 @@ const promises = [
   }
   .results {
     margin-top: 2rem;
-    overflow-x: auto;
     font-size: 0.95rem;
   }
   .results :global(p) {
@@ -267,7 +266,6 @@ const promises = [
   .results :global(table) {
     width: 100%;
     border-collapse: collapse;
-    font-variant-numeric: tabular-nums;
   }
   .results :global(th),
   .results :global(td) {
@@ -275,13 +273,11 @@ const promises = [
     border-bottom: 1px solid var(--line);
     text-align: start;
     font-weight: 400;
-    white-space: nowrap;
+  }
+  .results :global(tr > :last-child) {
+    padding-inline-end: 0;
   }
   .results :global(thead th) {
-    color: var(--sl-color-white);
-    font-weight: 650;
-  }
-  .results :global(td:first-of-type) {
     color: var(--sl-color-white);
     font-weight: 650;
   }

@@ -26,3 +26,11 @@ const day = new Date(comparison.date).toLocaleDateString('en-GB', { dateStyle: '
 <p>
   Measured on {day} on a GitHub Actions runner ({comparison.environment}), with lowdb 7.0.1 and 8.0.3.
 </p>
+
+<style>
+  @media (min-width: 30rem) {
+    td {
+      white-space: nowrap;
+    }
+  }
+</style>
