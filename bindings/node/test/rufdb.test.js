@@ -105,7 +105,7 @@ test('memory keeps copies', async () => {
 test('errors say what failed, and have a code', async () => {
   const directory = path.dirname(temporaryFile())
   // Windows does not say why it will not read a directory.
-  const code = process.platform === 'win32' ? 'EACCES' : 'EISDIR'
+  const code = process.platform === 'win32' ? 'EPERM' : 'EISDIR'
   const expected = { code, path: directory }
   await assert.rejects(JSONFilePreset(directory, {}), expected)
   assert.throws(() => JSONFileSyncPreset(directory, {}), expected)
@@ -115,6 +115,21 @@ test('errors say what failed, and have a code', async () => {
   const message = new RegExp(`${path.basename(file)} is not valid JSON`)
   await assert.rejects(JSONFilePreset(file, {}), { name: 'SyntaxError', message })
   assert.throws(() => JSONFileSyncPreset(file, {}), { name: 'SyntaxError', message })
+})
+
+test('errors have the codes that fs gives them', { skip: process.platform === 'win32' }, () => {
+  const loop = temporaryFile()
+  fs.symlinkSync(loop, loop)
+  const inAFile = path.join(import.meta.filename, 'db.json')
+  for (const file of [loop, inAFile, `/${'x'.repeat(300)}`]) {
+    let expected
+    try {
+      fs.readFileSync(file)
+    } catch ({ code }) {
+      expected = { code, path: file }
+    }
+    assert.throws(() => JSONFileSyncPreset(file, {}), expected)
+  }
 })
 
 test('data JSON cannot hold is refused, and the file kept', async () => {
@@ -155,6 +170,15 @@ test('a failed transaction changes nothing', async () => {
     // And it let go of the lock.
     assert.equal(await db.transaction(data => ++data.n), 2)
   }
+})
+
+test('a sync transaction refuses an async function, and stores nothing', () => {
+  const file = temporaryFile()
+  const db = JSONFileSyncPreset(file, { n: 1 })
+  db.write()
+  assert.throws(() => db.transaction(async data => void data.n++), { name: 'TypeError', message: /async/ })
+  assert.deepEqual(readJSON(file), { n: 1 })
+  assert.equal(db.transaction(data => ++data.n), 2)
 })
 
 test('transactions in one process take turns', async () => {

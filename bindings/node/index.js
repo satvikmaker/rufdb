@@ -70,6 +70,9 @@ export class LowSync {
     try {
       const data = this.adapter.read() ?? structuredClone(this.data)
       const result = fn(data)
+      if (typeof result?.then === 'function') {
+        throw new TypeError('rufdb: a LowSync transaction cannot wait for an async function, use Low')
+      }
       this.adapter.write(data)
       this.data = data
       return result
