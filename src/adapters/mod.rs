@@ -4,7 +4,7 @@ mod file;
 mod memory;
 mod web_storage;
 
-pub use crate::json::MAX_DEPTH;
+pub use crate::error::MAX_DEPTH;
 #[cfg(feature = "async")]
 pub use file::{DataFile, JsonFile, TextFile};
 pub use file::{DataFileSync, JsonFileSync, TextFileSync};

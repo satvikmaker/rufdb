@@ -7,14 +7,7 @@ use serde::de::DeserializeOwned;
 use serde_json::Serializer;
 use serde_json::ser::{CompactFormatter, Formatter, PrettyFormatter};
 
-use crate::error::Error;
-
-/// The deepest nesting rufdb reads or writes.
-///
-/// Parsing is recursive, and overflowing the stack aborts the process, which
-/// no caller can catch. This is `serde_json`'s own limit. Optimized, it takes
-/// less than 96 KiB of stack, so it is safe even on musl's 128 KiB threads.
-pub const MAX_DEPTH: usize = 127;
+use crate::error::{Error, MAX_DEPTH};
 
 pub(crate) fn parse<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
     serde_json::from_str(text).map_err(|e| {
