@@ -31,6 +31,19 @@ async fn main() -> Result<(), rufdb::Error> {
 }
 ```
 
+To keep a database in a struct, name its type `LowSync<T>`, or `Low<T>` if it is async:
+
+```rust
+struct App {
+    visits: rufdb::LowSync<u64>,
+}
+
+# fn main() -> Result<(), rufdb::Error> {
+let app = App { visits: rufdb::open("visits.json", 0)? };
+# Ok(())
+# }
+```
+
 ## `LowSync` and `Low`
 
 | | |
