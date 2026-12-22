@@ -4,6 +4,13 @@ use std::io;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
+/// The deepest nesting rufdb reads or writes.
+///
+/// Parsing is recursive, and overflowing the stack aborts the process, which
+/// no caller can catch. This is `serde_json`'s own limit. Optimized, it takes
+/// less than 96 KiB of stack, so it is safe even on musl's 128 KiB threads.
+pub const MAX_DEPTH: usize = 127;
+
 /// Everything that can go wrong in rufdb.
 ///
 /// `Clone`, because one failed write can be reported to several callers: the
@@ -25,7 +32,7 @@ pub enum Error {
         path: Option<PathBuf>,
         source: Arc<serde_json::Error>,
     },
-    /// The document nests deeper than [`MAX_DEPTH`](crate::adapters::MAX_DEPTH).
+    /// The document nests deeper than [`MAX_DEPTH`].
     DepthLimit,
     /// An error from your own adapter or closure; build it with [`Error::custom`].
     Custom(Arc<dyn StdError + Send + Sync>),
@@ -97,11 +104,7 @@ impl fmt::Display for Error {
                 source,
             } => write!(f, "invalid JSON in {}: {source}", path.display()),
             Self::Json { path: None, source } => write!(f, "invalid JSON: {source}"),
-            Self::DepthLimit => write!(
-                f,
-                "JSON nested deeper than {} levels",
-                crate::adapters::MAX_DEPTH
-            ),
+            Self::DepthLimit => write!(f, "JSON nested deeper than {MAX_DEPTH} levels"),
             Self::Custom(source) => source.fmt(f),
         }
     }
