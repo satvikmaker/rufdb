@@ -49,7 +49,9 @@ jobs:
     strategy:
       matrix:
         include:
-          - { target: aarch64-apple-darwin, os: macos-latest }
+          # Built on Intel, because arm64 runners are scarce and everything after
+          # this waits for it. It is tested on arm64 below.
+          - { target: aarch64-apple-darwin, os: macos-15-intel }
           - { target: x86_64-apple-darwin, os: macos-15-intel }
           - { target: x86_64-pc-windows-msvc, os: windows-latest }
           - { target: aarch64-pc-windows-msvc, os: windows-latest }
