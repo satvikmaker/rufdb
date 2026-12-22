@@ -1,4 +1,69 @@
 ---
 title: Command line
-description: x
+description: Read and edit JSON files with the rufdb command.
 ---
+
+```sh
+cargo install rufdb --features cli
+```
+
+```txt
+Usage: rufdb <file> <command>
+
+Commands:
+  get [path]         Print the file, or the value at a path
+  set <path> <json>  Set the value at a path, creating what is missing
+  delete <path>      Delete the value at a path
+  patch <json>       Apply a JSON Merge Patch (RFC 7396)
+  init [json]        Create the file, with {} unless given something else
+```
+
+Every edit is a [transaction](/rufdb/docs/guides/transactions/). Any number of commands can edit a file at once, along with your app. The order of keys stays, and so does every digit of a number.
+
+## Examples
+
+```console
+$ rufdb db.json init '{"posts": []}'
+$ rufdb db.json set posts.0 '{"title": "Hello"}'
+$ rufdb db.json set posts.0.tags.0 '"json"'
+$ rufdb db.json get posts.0.title
+"Hello"
+$ rufdb db.json patch '{"theme": "dark", "version": 2}'
+$ rufdb db.json delete posts.0
+$ rufdb db.json get
+{
+  "posts": [],
+  "theme": "dark",
+  "version": 2
+}
+```
+
+## Paths
+
+A path is keys and array indexes with dots in between, like `posts.0.title`. In an object, a segment is always a key, and in an array always an index. A key that has a dot in it cannot be reached.
+
+`set` creates the objects and arrays on the way. The index just past the end of an array appends to it; a larger one is an error.
+
+## Values
+
+Values are JSON, so a string needs quotes of its own, inside the shell's:
+
+```console
+$ rufdb db.json set theme '"light"'
+$ rufdb db.json set theme light
+error: 'light' is not JSON: expected value at line 1 column 1
+
+Run rufdb --help for usage.
+```
+
+In a patch, `null` deletes a key, objects are merged, and everything else, arrays included, replaces what was there.
+
+## Exit status
+
+| | |
+|---|---|
+| 0 | It worked |
+| 1 | It did not: the file is missing or not valid JSON, or there is nothing at the path |
+| 2 | The command was wrong, and the file was not touched |
+
+Errors go to standard error. `init` fails if the file exists.

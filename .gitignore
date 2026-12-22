@@ -19,3 +19,7 @@ website/.astro/
 
 # Agent worktrees
 .claude/worktrees/
+
+# What `maturin develop` leaves in the Python package.
+bindings/python/python/rufdb/*.so
+bindings/python/python/rufdb/*.pyd

@@ -1,0 +1,24 @@
+---
+import comparison from '../data/comparison.json'
+---
+
+<table>
+  <thead>
+    <tr>
+      <th></th>
+      {comparison.databases.map(name => <th scope="col">{name}</th>)}
+    </tr>
+  </thead>
+  <tbody>
+    {
+      comparison.rows.map(({ label, values }) => (
+        <tr>
+          <th scope="row">{label}</th>
+          {values.map(value => <td>{value}</td>)}
+        </tr>
+      ))
+    }
+  </tbody>
+</table>
+
+<p>{comparison.environment}.</p>

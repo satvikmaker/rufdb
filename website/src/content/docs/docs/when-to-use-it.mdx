@@ -1,4 +1,29 @@
 ---
 title: When to use it
-description: x
+description: What rufdb is good at, what it is not, and what to use instead.
 ---
+
+## Good fits
+
+- Settings and state of command-line tools and desktop apps
+- Small servers and bots with one machine and little data
+- Prototypes, where the data's shape changes every day
+- Test fixtures, and mock APIs
+- Data that people should be able to read, edit, diff and commit
+
+## Bad fits
+
+rufdb keeps all of the data in memory and writes the whole file every time. Both take longer as the file grows: changing one record among 10,000 takes [milliseconds](/rufdb/docs/project/comparison/), not microseconds. Look elsewhere if you have
+
+- **more than a few megabytes** of data,
+- **many writes per second**,
+- **queries** that need an index,
+- **users on several machines**: file locks do not work reliably over network filesystems.
+
+## What to use instead
+
+**SQLite** is the answer to most of the above. It is also one file, it is as reliable as software gets, and Node.js and Python come with it. Its file is not readable without SQLite, and you need tables and queries. If you are unsure whether you will outgrow a JSON file, you probably will: start with SQLite.
+
+**lowdb 8** updates its file hundreds of times faster than rufdb, by adding to it instead of rewriting it. It is for JavaScript, for one process at a time, and keeps its data as a log of changes and not as a plain JSON document. See [Coming from lowdb](/rufdb/docs/from-lowdb/#what-about-lowdb-8).
+
+**A JSON file and nothing else** is fine when losing it does not matter, and one program writes it now and then.

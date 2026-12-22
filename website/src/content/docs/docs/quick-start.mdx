@@ -1,4 +1,210 @@
 ---
 title: Quick start
-description: x
+description: Install rufdb, open a file, change it, and read it back.
 ---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components'
+
+## Install
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```sh
+npm install rufdb
+```
+
+Node.js 22.12 or newer, on Linux, macOS and Windows.
+
+</TabItem>
+<TabItem label="Python">
+
+```sh
+pip install rufdb
+```
+
+Python 3.11 or newer.
+
+</TabItem>
+<TabItem label="Rust">
+
+```sh
+cargo add rufdb
+cargo add serde --features derive
+```
+
+Rust 1.89 or newer.
+
+</TabItem>
+<TabItem label="Shell">
+
+```sh
+cargo install rufdb --features cli
+```
+
+</TabItem>
+</Tabs>
+
+## Open, change, write
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFilePreset } from 'rufdb'
+
+// Load db.json, or start from the default if there is none yet.
+const db = await JSONFilePreset('db.json', { posts: [] })
+
+// Change the data and write it.
+await db.update(({ posts }) => posts.push({ title: 'Hello', views: 0 }))
+
+// Or change it first and write it when you are ready.
+db.data.posts[0].views++
+await db.write()
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+import rufdb
+
+# Load db.json, or start from the default if there is none yet.
+db = rufdb.open("db.json", {"posts": []})
+
+# Change the data, and write it when you are ready.
+db.data["posts"].append({"title": "Hello", "views": 0})
+db.data["posts"][0]["views"] += 1
+db.write()
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Default)]
+struct Data {
+    posts: Vec<Post>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Post {
+    title: String,
+    views: u32,
+}
+
+fn main() -> Result<(), rufdb::Error> {
+    // Load db.json, or start from the default if there is none yet.
+    let mut db = rufdb::open("db.json", Data::default())?;
+
+    // Change the data and write it.
+    db.update(|data| data.posts.push(Post { title: "Hello".into(), views: 0 }))?;
+
+    // Or change it first and write it when you are ready.
+    db.data.posts[0].views += 1;
+    db.write()
+}
+```
+
+</TabItem>
+<TabItem label="Shell">
+
+```console
+$ rufdb db.json init '{"posts": []}'
+$ rufdb db.json set posts.0 '{"title": "Hello", "views": 0}'
+$ rufdb db.json set posts.0.views 1
+```
+
+</TabItem>
+</Tabs>
+
+All of them leave this in `db.json`:
+
+```json title="db.json"
+{
+  "posts": [
+    {
+      "title": "Hello",
+      "views": 1
+    }
+  ]
+}
+```
+
+## Query
+
+There is no query language. The data is already in memory, so filter, sort and count it the way you would any other list.
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFilePreset } from 'rufdb'
+
+const db = await JSONFilePreset('db.json', {
+  posts: [
+    { title: 'Hello', views: 1 },
+    { title: 'Popular', views: 900 }
+  ]
+})
+
+const first = db.data.posts.find(post => post.title === 'Hello')
+const popular = db.data.posts.filter(post => post.views > 100)
+const sorted = db.data.posts.toSorted((a, b) => b.views - a.views)
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+import rufdb
+
+db = rufdb.open("db.json", {
+    "posts": [
+        {"title": "Hello", "views": 1},
+        {"title": "Popular", "views": 900},
+    ]
+})
+posts = db.data["posts"]
+
+first = next(post for post in posts if post["title"] == "Hello")
+popular = [post for post in posts if post["views"] > 100]
+by_views = sorted(posts, key=lambda post: post["views"], reverse=True)
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+# #[derive(serde::Serialize, serde::Deserialize)]
+# struct Post { title: String, views: u32 }
+# fn main() -> Result<(), rufdb::Error> {
+# let posts = vec![Post { title: "Hello".into(), views: 1 }];
+let mut db = rufdb::open("db.json", posts)?;
+
+let first = db.data.iter().find(|post| post.title == "Hello");
+let popular = db.data.iter().filter(|post| post.views > 100).count();
+db.data.sort_by_key(|post| std::cmp::Reverse(post.views));
+# Ok(())
+# }
+```
+
+</TabItem>
+<TabItem label="Shell">
+
+```sh
+rufdb db.json get posts.0.title
+rufdb db.json get | jq '.posts | map(select(.views > 100))'
+```
+
+</TabItem>
+</Tabs>
+
+## Next
+
+- More than one program, or more than one copy of yours, changing the file? Use [transactions](/rufdb/docs/guides/transactions/).
+- Can't afford to lose the last change when the power goes? Turn on [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts).
+- Everything there is: [JavaScript](/rufdb/docs/reference/javascript/), [Python](/rufdb/docs/reference/python/), [Rust](/rufdb/docs/reference/rust/), [C](/rufdb/docs/reference/c/), [command line](/rufdb/docs/reference/cli/).

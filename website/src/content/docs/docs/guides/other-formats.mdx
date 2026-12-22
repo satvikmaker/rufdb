@@ -1,4 +1,107 @@
 ---
 title: Other formats
-description: x
+description: YAML, TOML, CSV, encryption, or storage of your own.
 ---
+
+A database has two parts: the data, and an **adapter** that loads and stores it. `JSONFile` is one adapter. You can use others, or write one.
+
+## Another file format
+
+`DataFile` keeps data in any text format, given a function to parse it and one to write it. The file is written as [safely](/rufdb/docs/guides/safe-writes/) as a JSON one, and transactions work.
+
+```js
+import { Low } from 'rufdb'
+import { DataFile } from 'rufdb/node'
+
+const file = new DataFile('todo.txt', {
+  parse: text => text.split('\n'),
+  stringify: items => items.join('\n')
+})
+
+const db = new Low(file, [])
+await db.read()
+await db.update(items => items.push('buy milk'))
+```
+
+For YAML, pass `parse` and `stringify` from the [`yaml`](https://www.npmjs.com/package/yaml) package. In Rust, with the [`toml`](https://crates.io/crates/toml) crate:
+
+```rust
+use rufdb::adapters::DataFileSync;
+use rufdb::{Error, LowSync};
+# mod toml {
+#     pub fn from_str<T: Default>(_: &str) -> Result<T, std::fmt::Error> { Ok(T::default()) }
+#     pub fn to_string<T>(_: &T) -> Result<String, std::fmt::Error> { Ok(String::new()) }
+# }
+
+#[derive(serde::Serialize, serde::Deserialize, Default)]
+struct Config {
+    port: u16,
+}
+
+# fn main() -> Result<(), rufdb::Error> {
+let file = DataFileSync::new(
+    "config.toml",
+    |text| toml::from_str(text).map_err(Error::custom),
+    |config: &Config| toml::to_string(config).map_err(Error::custom),
+);
+
+let mut db = LowSync::new(file, Config::default());
+db.read()?;
+db.update(|config| config.port = 8080)?;
+# Ok(())
+# }
+```
+
+The same two functions can encrypt and decrypt.
+
+## Storage of your own
+
+An adapter is anything with `read` and `write`. `read` returns `null` in JavaScript, or `None` in Rust, when nothing is stored yet.
+
+```js
+import { Low } from 'rufdb'
+
+class MapAdapter {
+  constructor(map, key) {
+    this.map = map
+    this.key = key
+  }
+  async read() {
+    return this.map.has(this.key) ? JSON.parse(this.map.get(this.key)) : null
+  }
+  async write(data) {
+    this.map.set(this.key, JSON.stringify(data))
+  }
+}
+
+const db = new Low(new MapAdapter(new Map(), 'db'), { posts: [] })
+await db.update(({ posts }) => posts.push('Hello'))
+```
+
+```rust
+use std::cell::RefCell;
+
+use rufdb::{Error, LowSync, SyncAdapter};
+
+#[derive(Default)]
+struct Cell(RefCell<Option<u32>>);
+
+impl SyncAdapter<u32> for Cell {
+    fn read(&self) -> Result<Option<u32>, Error> {
+        Ok(*self.0.borrow())
+    }
+
+    fn write(&self, data: &u32) -> Result<(), Error> {
+        self.0.replace(Some(*data));
+        Ok(())
+    }
+}
+
+# fn main() -> Result<(), rufdb::Error> {
+let mut db = LowSync::new(Cell::default(), 0);
+db.update(|n| *n += 1)?;
+# Ok(())
+# }
+```
+
+If others can reach the storage too, also implement `lock`, which transactions call first. In JavaScript it returns an object with a `release` method, and in Rust a guard that releases the lock when dropped. Without it, a transaction is still all or nothing, but not protected from others.

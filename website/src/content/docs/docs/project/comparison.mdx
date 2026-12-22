@@ -1,4 +1,28 @@
 ---
 title: Comparison
-description: x
+description: rufdb, lowdb 7 and lowdb 8, measured.
 ---
+
+import Results from '../../../../components/Results.astro'
+
+<Results />
+
+## What is measured
+
+**Eight processes, one counter.** Each process opens the same file and adds 1 to a number in it, 100 times. With rufdb that is a transaction. lowdb 7 has none, so the program reads the file again right before each update, which is the best it can do. lowdb 8 is used the way its documentation says.
+
+lowdb 8 does not promise to survive this. It says that one process may have a file open, notices when another has changed it, and refuses to go on. The row is here because the situation is common, and to show what happens in it.
+
+**Permissions.** A file is set to be readable by its owner only, and then updated.
+
+**One update.** The median time from calling `update` until the change is in the file, for a database with that many small records. This is where lowdb 8 is far ahead: it adds a line to its log, while rufdb and lowdb 7 write the whole file.
+
+None of the three is asked to survive a power cut here. rufdb can, with [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts), at a few milliseconds more per write.
+
+## Run it yourself
+
+```sh
+git clone https://github.com/satvikmaker/rufdb
+cd rufdb/bindings/node && npm ci && npm run build
+cd ../../bench && npm install && npm start
+```

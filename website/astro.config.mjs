@@ -2,6 +2,8 @@
 import starlight from '@astrojs/starlight'
 import { defineConfig } from 'astro/config'
 
+import hideSetup from './hide-setup.js'
+
 const repository = 'https://github.com/satvikmaker/rufdb'
 const site = 'https://satvikmaker.github.io'
 const base = '/rufdb'
@@ -9,6 +11,7 @@ const base = '/rufdb'
 export default defineConfig({
   site,
   base,
+  markdown: { remarkPlugins: [hideSetup] },
   integrations: [
     starlight({
       title: 'rufdb',
