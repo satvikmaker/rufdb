@@ -77,6 +77,8 @@ impl<T, A: SyncAdapter<T>> LowSync<T, A> {
     /// `data`. If it returns an error, or storing fails, neither the storage
     /// nor `data` changes. Unstored changes to `data` are discarded on success.
     ///
+    /// A transaction inside another one on the same file waits for it forever.
+    ///
     /// ```no_run
     /// # fn main() -> Result<(), rufdb::Error> {
     /// let mut db = rufdb::open("stock.json", 10_u32)?;

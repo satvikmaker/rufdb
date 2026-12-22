@@ -29,6 +29,8 @@ The first version on crates.io, npm and PyPI. Versions 0.1 and 0.2 existed only 
 - On Windows, a write tries again for up to a second when a virus scanner has the file open.
 - Deeply nested or circular data causes an error, and no longer ends the process.
 - An async write that is abandoned halfway can no longer replace a newer one.
+- An error names the file or directory that caused it, also when that is not the database itself.
+- A path that names no file, such as an empty one, is an error at once. Reading used to work, and writing failed.
 
 ### Changed
 

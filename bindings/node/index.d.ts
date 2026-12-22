@@ -41,7 +41,8 @@ export class Low<T = unknown> {
    * with, in this process or another.
    *
    * `fn` gets the data as it is stored now. If it throws, or storing fails,
-   * neither the storage nor `data` changes.
+   * neither the storage nor `data` changes. A transaction inside another one on
+   * the same file waits for it forever.
    */
   transaction<R>(fn: (data: T) => R | Promise<R>): Promise<R>
 }
@@ -63,7 +64,8 @@ export class LowSync<T = unknown> {
    *
    * `fn` gets the data as it is stored now. If it throws, or storing fails,
    * neither the storage nor `data` changes. It cannot be an async function: the
-   * transaction would end before it does.
+   * transaction would end before it does. A transaction inside another one on
+   * the same file waits for it forever.
    */
   transaction<R>(fn: (data: T) => R extends PromiseLike<unknown> ? never : R): R
 }

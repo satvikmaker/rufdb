@@ -9,7 +9,8 @@ use crate::json;
 
 /// A string-to-string store, shaped like the browser's `Storage`.
 ///
-/// Implement it for `web_sys::Storage` on wasm, or for any key-value store.
+/// Implement it for a type of yours that wraps `web_sys::Storage` on wasm, or
+/// any other key-value store.
 pub trait StorageBackend {
     fn get_item(&self, key: &str) -> Result<Option<String>, Error>;
     /// Can fail, as the browser's does when its quota is used up.

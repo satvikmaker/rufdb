@@ -22,6 +22,8 @@ pub enum Error {
     /// A filesystem operation failed.
     Io {
         op: Operation,
+        /// What it was attempted on. Not always the database itself: it can be
+        /// its directory, its lock file or the file a write is prepared in.
         path: PathBuf,
         source: Arc<io::Error>,
     },
@@ -32,7 +34,10 @@ pub enum Error {
         source: Arc<serde_json::Error>,
     },
     /// The document nests deeper than [`MAX_DEPTH`].
-    DepthLimit,
+    DepthLimit {
+        /// The file the document came from, when it came from one.
+        path: Option<PathBuf>,
+    },
     /// An error from your own adapter or closure; build it with [`Error::custom`].
     Custom(Arc<dyn StdError + Send + Sync>),
 }
@@ -43,6 +48,11 @@ pub enum Error {
 pub enum Operation {
     Read,
     Write,
+    /// Creating the directory of a database, or the file a write is prepared in.
+    Create,
+    /// Making a [durable](crate::adapters::JsonFileSync::durable) write's
+    /// directory entry reach the device. The new contents may already be there.
+    Flush,
     /// Taking the lock of a [transaction](crate::LowSync::transaction).
     Lock,
 }
@@ -52,6 +62,8 @@ impl fmt::Display for Operation {
         f.write_str(match self {
             Self::Read => "read",
             Self::Write => "write",
+            Self::Create => "create",
+            Self::Flush => "flush",
             Self::Lock => "lock",
         })
     }
@@ -86,7 +98,7 @@ impl Error {
 
     /// Name the file a parse error came from.
     pub(crate) fn in_file(mut self, file: &Path) -> Self {
-        if let Self::Json { path, .. } = &mut self {
+        if let Self::Json { path, .. } | Self::DepthLimit { path } = &mut self {
             path.get_or_insert_with(|| file.to_owned());
         }
         self
@@ -96,8 +108,8 @@ impl Error {
     pub fn path(&self) -> Option<&Path> {
         match self {
             Self::Io { path, .. } => Some(path),
-            Self::Json { path, .. } => path.as_deref(),
-            Self::DepthLimit | Self::Custom(_) => None,
+            Self::Json { path, .. } | Self::DepthLimit { path } => path.as_deref(),
+            Self::Custom(_) => None,
         }
     }
 
@@ -123,7 +135,13 @@ impl fmt::Display for Error {
                 source,
             } => write!(f, "invalid JSON in {}: {source}", path.display()),
             Self::Json { path: None, source } => write!(f, "invalid JSON: {source}"),
-            Self::DepthLimit => write!(f, "JSON nested deeper than {MAX_DEPTH} levels"),
+            Self::DepthLimit { path } => {
+                write!(f, "JSON nested deeper than {MAX_DEPTH} levels")?;
+                match path {
+                    Some(path) => write!(f, " in {}", path.display()),
+                    None => Ok(()),
+                }
+            }
             Self::Custom(source) => source.fmt(f),
         }
     }
@@ -135,7 +153,7 @@ impl StdError for Error {
         match self {
             Self::Io { source, .. } => Some(&**source),
             Self::Json { source, .. } => Some(&**source),
-            Self::DepthLimit => None,
+            Self::DepthLimit { .. } => None,
             Self::Custom(source) => source.source(),
         }
     }

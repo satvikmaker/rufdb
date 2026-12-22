@@ -3,8 +3,9 @@
 //! `python/rufdb/__init__.py` builds the public API on top. JSON is left to
 //! Python's own `json` module.
 
+use std::io::ErrorKind;
 use std::path::PathBuf;
-use std::sync::{Mutex, PoisonError};
+use std::sync::Mutex;
 
 use pyo3::exceptions::{PyOSError, PyValueError};
 use pyo3::prelude::*;
@@ -58,10 +59,16 @@ impl Lock {
     }
 
     fn __enter__(&self, py: Python<'_>) -> PyResult<()> {
-        let guard = py
-            .detach(|| TextFileSync::new(&self.path).lock())
-            .map_err(py_error)?;
-        *self.held.lock().unwrap_or_else(PoisonError::into_inner) = Some(guard);
+        let guard = loop {
+            let result = py.detach(|| TextFileSync::new(&self.path).lock());
+            match result {
+                // A signal came. As Python's own calls do, run its handler and
+                // go on waiting, unless the handler raises.
+                Err(e) if e.io_kind() == Some(ErrorKind::Interrupted) => py.check_signals()?,
+                result => break result.map_err(py_error)?,
+            }
+        };
+        *self.held.lock().expect("nothing panics while holding it") = Some(guard);
         Ok(())
     }
 
@@ -71,7 +78,7 @@ impl Lock {
         _value: &Bound<'_, PyAny>,
         _traceback: &Bound<'_, PyAny>,
     ) {
-        *self.held.lock().unwrap_or_else(PoisonError::into_inner) = None;
+        *self.held.lock().expect("nothing panics while holding it") = None;
     }
 }
 

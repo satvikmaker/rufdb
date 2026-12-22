@@ -161,6 +161,27 @@ fn a_write_that_the_storage_refuses_is_an_error() {
     assert_eq!(db.write().unwrap_err().to_string(), "QuotaExceededError");
 }
 
+/// `Clone` is somebody else's code, and runs while the slot is locked.
+#[test]
+fn memory_outlives_a_panic_in_clone() {
+    #[derive(Debug, PartialEq)]
+    struct Fragile(bool);
+    impl Clone for Fragile {
+        fn clone(&self) -> Self {
+            PANIC.with(|panic| assert!(!panic.get(), "no copies today"));
+            Self(self.0)
+        }
+    }
+    thread_local!(static PANIC: std::cell::Cell<bool> = const { std::cell::Cell::new(false) });
+
+    let memory = MemorySync::new();
+    memory.write(&Fragile(true)).unwrap();
+    PANIC.set(true);
+    std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| memory.read())).unwrap_err();
+    PANIC.set(false);
+    assert_eq!(memory.read().unwrap(), Some(Fragile(true)));
+}
+
 #[test]
 fn an_adapter_can_be_chosen_at_run_time() {
     let dir = tempdir().unwrap();

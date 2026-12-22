@@ -55,6 +55,12 @@ impl Drop for Handle {
 const OK: Status = Status::Ok;
 
 #[test]
+fn numbers_keep_every_digit() {
+    let json = r#"{"id":99999999999999999999999,"price":1.10}"#;
+    assert_eq!(Handle::open(json).data(), json);
+}
+
+#[test]
 fn a_whole_session() {
     let handle = Handle::open(r#"{"b":1,"a":"é"}"#);
     assert_eq!(handle.data(), r#"{"b":1,"a":"é"}"#);

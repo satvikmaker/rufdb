@@ -8,6 +8,7 @@ use futures_util::future::join_all;
 use rufdb::adapters::{DataFile, JsonFile, TextFile};
 use rufdb::{Adapter, Error, Low, Operation};
 use tempfile::tempdir;
+use tokio::runtime::Runtime;
 use tokio::time::timeout;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -85,6 +86,40 @@ async fn an_abandoned_write_never_lands_on_a_later_one() {
         "nothing was abandoned, so nothing was tested"
     );
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+}
+
+/// The first write to run takes the newest text with it. If it fails to start,
+/// the write whose text that was has to say that it did not happen.
+#[test]
+fn a_write_whose_runtime_has_shut_down_is_an_error() {
+    let dir = tempdir().unwrap();
+    let file = TextFile::new(dir.path().join("db"));
+    let (first, second) = (file.write_owned("1".into()), file.write_owned("2".into()));
+
+    let gone = Runtime::new().unwrap();
+    let handle = gone.handle().clone();
+    gone.shutdown_background();
+    let error = handle.block_on(first).unwrap_err().to_string();
+    assert!(error.contains("runtime shut down"), "{error}");
+
+    let runtime = Runtime::new().unwrap();
+    let error = runtime.block_on(second).unwrap_err().to_string();
+    assert!(error.starts_with("not written"), "{error}");
+    assert_eq!(runtime.block_on(file.read()).unwrap(), None);
+
+    runtime.block_on(file.write_owned("3".into())).unwrap();
+    assert_eq!(runtime.block_on(file.read()).unwrap().unwrap(), "3");
+}
+
+#[tokio::test]
+#[should_panic(expected = "a bug in parse")]
+async fn a_panic_in_a_closure_is_not_turned_into_an_error() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    fs::write(&path, "text").unwrap();
+    let parse = |_: &str| -> Result<String, Error> { panic!("a bug in parse") };
+    let file = DataFile::new(&path, parse, |s| Ok(s.clone()));
+    let _ = file.read().await;
 }
 
 #[tokio::test(flavor = "multi_thread")]

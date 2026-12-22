@@ -62,7 +62,8 @@ class Database(Generic[T]):
         ...     data["visits"] += 1
 
         The block gets the data as it is in the file now. If the block raises,
-        neither the file nor `data` changes.
+        neither the file nor `data` changes. A transaction inside another one on
+        the same file waits for it forever.
         """
         with _native.Lock(self._path):
             text = _native.read_text(self._path)
@@ -74,7 +75,7 @@ class Database(Generic[T]):
     def _parse(self, text: str) -> T:
         try:
             return cast(T, json.loads(text))
-        except json.JSONDecodeError as error:
+        except (ValueError, RecursionError) as error:
             error.add_note(f"while reading {self._path}")
             raise
 

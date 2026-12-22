@@ -2,10 +2,12 @@
 
 import json
 import os
+import signal
 import subprocess
 import sys
 import tempfile
 import threading
+import time
 import unittest
 from pathlib import Path
 
@@ -82,6 +84,14 @@ class DatabaseTest(unittest.TestCase):
             rufdb.open(self.path, {})
         self.assertIn(str(self.path), caught.exception.__notes__[0])
 
+    def test_other_parse_errors_name_the_file_too(self):
+        for contents in "1" * 5000, "[" * 1_000_000:
+            with self.subTest(contents[0]):
+                self.path.write_text(contents)
+                with self.assertRaises((ValueError, RecursionError)) as caught:
+                    rufdb.open(self.path, {})
+                self.assertIn(str(self.path), caught.exception.__notes__[0])
+
     def test_data_json_cannot_hold_is_refused_and_the_file_kept(self):
         circular = {}
         circular["self"] = circular
@@ -125,6 +135,44 @@ class DatabaseTest(unittest.TestCase):
         for thread in threads:
             thread.join()
         self.assertEqual(self.stored(), {"n": 100})
+
+    @unittest.skipUnless(hasattr(signal, "pthread_kill"), "Unix signals")
+    def test_signals_are_handled_while_waiting_for_a_transaction(self):
+        db = rufdb.open(self.path, {"n": 0})
+        holding, done = threading.Event(), threading.Event()
+
+        def hold():
+            with rufdb.open(self.path, {"n": 0}).transaction() as data:
+                data["n"] += 1
+                holding.set()
+                done.wait(10)
+
+        def soon(handler):
+            previous = signal.signal(signal.SIGUSR1, handler)
+            self.addCleanup(signal.signal, signal.SIGUSR1, previous)
+            kill = signal.pthread_kill, (threading.get_ident(), signal.SIGUSR1)
+            threading.Timer(0.1, *kill).start()
+
+        def interrupt(*_):
+            raise KeyboardInterrupt
+
+        # Released, like the lock, whatever the assertions say.
+        thread = threading.Thread(target=hold)
+        thread.start()
+        self.addCleanup(thread.join)
+        self.addCleanup(done.set)
+        holding.wait()
+
+        soon(interrupt)
+        start = time.monotonic()
+        with self.assertRaises(KeyboardInterrupt), db.transaction():
+            pass
+        self.assertLess(time.monotonic() - start, 5)
+
+        soon(lambda *_: done.set())
+        with db.transaction() as data:
+            data["n"] += 1
+        self.assertEqual(self.stored(), {"n": 2})
 
     def test_transactions_in_several_processes_take_turns(self):
         script = (

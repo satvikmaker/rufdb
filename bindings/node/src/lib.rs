@@ -40,6 +40,9 @@ fn code(error: &io::Error) -> &'static str {
         ErrorKind::StorageFull => "ENOSPC",
         ErrorKind::QuotaExceeded => "EDQUOT",
         ErrorKind::ReadOnlyFilesystem => "EROFS",
+        ErrorKind::AlreadyExists => "EEXIST",
+        ErrorKind::ResourceBusy => "EBUSY",
+        ErrorKind::InvalidInput => "ERR_INVALID_ARG_VALUE",
         ErrorKind::InvalidData => "ERR_ENCODING_INVALID_ENCODED_DATA",
         _ => "EIO",
     }
@@ -57,7 +60,8 @@ fn js_error(env: &Env, error: &rufdb::Error) -> Error {
         object.set("path", error.path().and_then(|path| path.to_str()))?;
         Ok(Error::from(object.to_unknown()))
     };
-    build().unwrap_or_else(|e: Error| e)
+    // Should that fail, the message is still the one that matters.
+    build().unwrap_or_else(|_: Error| Error::from_reason(error.to_string()))
 }
 
 fn promise<'env, T: Send + ToNapiValue + 'static>(

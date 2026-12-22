@@ -11,10 +11,11 @@ use crate::error::{Error, MAX_DEPTH};
 
 pub(crate) fn parse<T: DeserializeOwned>(text: &str) -> Result<T, Error> {
     serde_json::from_str(text).map_err(|e| {
-        // serde_json has no dedicated error for its recursion limit, so ask the
-        // text. Only failures pay for the scan.
-        if depth(text) > MAX_DEPTH {
-            Error::DepthLimit
+        // serde_json has no dedicated error for its recursion limit, which it
+        // counts as a syntax error, so ask the text. Only failures pay for the
+        // scan.
+        if e.is_syntax() && depth(text) > MAX_DEPTH {
+            Error::DepthLimit { path: None }
         } else {
             Error::json(e)
         }
@@ -41,7 +42,7 @@ fn serialize<T: Serialize>(data: &T, formatter: impl Formatter) -> Result<String
         .map_err(|e| {
             // Writing to a `Vec` cannot fail, so an I/O error is the bound's.
             if e.is_io() {
-                Error::DepthLimit
+                Error::DepthLimit { path: None }
             } else {
                 Error::json(e)
             }
@@ -162,12 +163,28 @@ mod tests {
         );
 
         let too_deep = Value::Array(vec![deepest]);
-        assert!(matches!(to_pretty(&too_deep), Err(Error::DepthLimit)));
-        assert!(matches!(to_compact(&too_deep), Err(Error::DepthLimit)));
-        assert!(matches!(
-            parse::<Value>(&nested(MAX_DEPTH + 1)),
-            Err(Error::DepthLimit)
-        ));
+        let results = [
+            to_pretty(&too_deep).map(drop),
+            to_compact(&too_deep).map(drop),
+            parse::<Value>(&nested(MAX_DEPTH + 1)).map(drop),
+        ];
+        for result in results {
+            assert!(matches!(result, Err(Error::DepthLimit { .. })));
+        }
+    }
+
+    /// Fields that are skipped may nest deeper, so depth is not what is wrong.
+    #[test]
+    fn other_errors_are_not_blamed_on_depth() {
+        #[derive(serde::Deserialize, Debug)]
+        struct Data {
+            #[allow(dead_code)]
+            n: i32,
+        }
+        let skipped = nested(MAX_DEPTH + 1);
+        parse::<Data>(&format!(r#"{{"n": 1, "skipped": {skipped}}}"#)).unwrap();
+        let error = parse::<Data>(&format!(r#"{{"n": "x", "skipped": {skipped}}}"#)).unwrap_err();
+        assert!(error.to_string().contains("expected i32"), "{error}");
     }
 
     #[test]

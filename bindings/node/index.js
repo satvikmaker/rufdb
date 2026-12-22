@@ -3,7 +3,9 @@ import { fileURLToPath } from 'node:url'
 import native from './native.cjs'
 
 function toPath(path) {
-  return path instanceof URL ? fileURLToPath(path) : path.toString()
+  if (path instanceof URL) return fileURLToPath(path)
+  if (typeof path === 'string' || Buffer.isBuffer(path)) return path.toString()
+  throw new TypeError(`rufdb: the path must be a string, a Buffer or a URL, not ${String(path)}`)
 }
 
 function checkArguments(adapter, defaultData) {
@@ -153,7 +155,12 @@ function jsonFormat(path) {
         throw new SyntaxError(`${toPath(path)} is not valid JSON: ${cause.message}`, { cause })
       }
     },
-    stringify: data => JSON.stringify(data, null, 2)
+    stringify(data) {
+      const text = JSON.stringify(data, null, 2)
+      // The answer for `undefined`, functions and symbols.
+      if (text === undefined) throw new TypeError(`rufdb: ${typeof data} cannot be stored as JSON`)
+      return text
+    }
   }
 }
 

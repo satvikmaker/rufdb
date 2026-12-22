@@ -78,9 +78,9 @@ Everything returns `rufdb::Error`:
 
 | Variant | Meaning |
 |---|---|
-| `Io { op, path, source }` | The file could not be read, written or locked |
+| `Io { op, path, source }` | The file could not be read, written or locked. `path` can also be its directory, its lock file or its temporary file |
 | `Json { path, source }` | The file is not valid JSON, or does not fit the type |
-| `DepthLimit` | The data has more than 127 levels of nesting |
+| `DepthLimit { path }` | The data has more than 127 levels of nesting |
 | `Custom(source)` | An error from your own closure or adapter, made with `Error::custom` |
 
 `error.path()` and `error.io_kind()` answer the usual questions, and `source()` gives the original error.
