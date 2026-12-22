@@ -119,7 +119,8 @@ fn sync_directory(_path: &Path) -> io::Result<()> {
 pub(super) fn lock(path: &Path) -> Result<File, Error> {
     let lock_path = sibling(path, "lock");
     let mut options = OpenOptions::new();
-    options.create(true).append(true);
+    // Windows only locks a file that is open for reading or writing.
+    options.create(true).truncate(false).write(true);
     with_parent(path, || options.open(&lock_path))
         .and_then(|file| file.lock().map(|()| file))
         .map_err(|e| Error::io("lock", &lock_path, e))

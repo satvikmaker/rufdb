@@ -19,7 +19,10 @@ fn py_error(error: Error) -> PyErr {
     {
         let message = source.to_string();
         let reason = message.trim_end_matches(&format!(" (os error {errno})"));
-        return PyOSError::new_err((errno, reason.to_owned(), path.clone().into_os_string()));
+        // Windows has its own error numbers. Python translates the last argument
+        // there, and ignores it elsewhere.
+        let path = path.clone().into_os_string();
+        return PyOSError::new_err((errno, reason.to_owned(), path, errno));
     }
     PyValueError::new_err(error.to_string())
 }

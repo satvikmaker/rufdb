@@ -62,7 +62,9 @@ class DatabaseTest(unittest.TestCase):
         self.assertEqual(self.path.stat().st_mode & 0o777, 0o600)
 
     def test_os_errors_have_errno_and_filename(self):
-        with self.assertRaises(OSError) as caught:
+        # Windows does not say why it will not read a directory.
+        expected = PermissionError if os.name == "nt" else IsADirectoryError
+        with self.assertRaises(expected) as caught:
             rufdb.open(self.path.parent, {})
         self.assertIsNotNone(caught.exception.errno)
         self.assertEqual(caught.exception.filename, str(self.path.parent))

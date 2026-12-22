@@ -104,7 +104,9 @@ test('memory keeps copies', async () => {
 
 test('errors say what failed, and have a code', async () => {
   const directory = path.dirname(temporaryFile())
-  const expected = { code: 'EISDIR', path: directory }
+  // Windows does not say why it will not read a directory.
+  const code = process.platform === 'win32' ? 'EACCES' : 'EISDIR'
+  const expected = { code, path: directory }
   await assert.rejects(JSONFilePreset(directory, {}), expected)
   assert.throws(() => JSONFileSyncPreset(directory, {}), expected)
 
