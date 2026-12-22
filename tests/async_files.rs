@@ -7,7 +7,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
 use rufdb::adapters::{DataFile, JsonFile, TextFile};
-use rufdb::{Adapter, Error, Low};
+use rufdb::{Adapter, Error, Low, Operation};
 use tempfile::tempdir;
 use tokio::time::timeout;
 
@@ -54,7 +54,13 @@ async fn every_waiting_writer_learns_that_the_write_failed() {
     let file = TextFile::new(&target);
     let text = "text".to_owned();
     for result in join_all((0..20).map(|_| file.write(&text))).await {
-        assert!(matches!(result, Err(Error::Io { op: "write", .. })));
+        assert!(matches!(
+            result,
+            Err(Error::Io {
+                op: Operation::Write,
+                ..
+            })
+        ));
     }
 
     fs::remove_dir_all(&target).unwrap();

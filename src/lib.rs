@@ -63,7 +63,7 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 pub use adapter::{Adapter, LockGuard, SyncAdapter};
-pub use error::Error;
+pub use error::{Error, Operation};
 pub use low::{Low, LowSync};
 pub use merge::json_merge_patch;
 

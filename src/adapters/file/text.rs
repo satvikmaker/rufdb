@@ -47,6 +47,6 @@ impl SyncAdapter<String> for TextFileSync {
     }
 
     fn lock(&self) -> Result<LockGuard, Error> {
-        Ok(Box::new(fs::lock(&self.path)?))
+        Ok(LockGuard::new(fs::lock(&self.path)?))
     }
 }

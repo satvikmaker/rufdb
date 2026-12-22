@@ -72,8 +72,8 @@ fn record<R>(call: impl FnOnce() -> Result<R, Failure>) -> Result<R, Status> {
     result
 }
 
-fn status(result: Result<(), Status>) -> i32 {
-    result.err().unwrap_or(Status::Ok) as i32
+fn status(result: Result<(), Status>) -> Status {
+    result.err().unwrap_or(Status::Ok)
 }
 
 fn null_argument(name: &str) -> Failure {
@@ -117,7 +117,7 @@ pub unsafe extern "C" fn rufdb_open(path: *const c_char, default_json: *const c_
 ///
 /// See the [module](self) documentation.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rufdb_read(db: *mut Db) -> i32 {
+pub unsafe extern "C" fn rufdb_read(db: *mut Db) -> Status {
     status(record(|| {
         let db = unsafe { db.as_mut() }.ok_or_else(|| null_argument("db"))?;
         Ok(db.read()?)
@@ -130,7 +130,7 @@ pub unsafe extern "C" fn rufdb_read(db: *mut Db) -> i32 {
 ///
 /// See the [module](self) documentation.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rufdb_write(db: *const Db) -> i32 {
+pub unsafe extern "C" fn rufdb_write(db: *const Db) -> Status {
     status(record(|| {
         let db = unsafe { db.as_ref() }.ok_or_else(|| null_argument("db"))?;
         Ok(db.write()?)
@@ -158,7 +158,7 @@ pub unsafe extern "C" fn rufdb_get_data(db: *const Db) -> *mut c_char {
 ///
 /// See the [module](self) documentation.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rufdb_set_data(db: *mut Db, json: *const c_char) -> i32 {
+pub unsafe extern "C" fn rufdb_set_data(db: *mut Db, json: *const c_char) -> Status {
     status(record(|| {
         let db = unsafe { db.as_mut() }.ok_or_else(|| null_argument("db"))?;
         db.data = json::parse(unsafe { text(json, "json") }?)?;
@@ -173,7 +173,7 @@ pub unsafe extern "C" fn rufdb_set_data(db: *mut Db, json: *const c_char) -> i32
 ///
 /// See the [module](self) documentation.
 #[unsafe(no_mangle)]
-pub unsafe extern "C" fn rufdb_patch(db: *mut Db, patch_json: *const c_char) -> i32 {
+pub unsafe extern "C" fn rufdb_patch(db: *mut Db, patch_json: *const c_char) -> Status {
     status(record(|| {
         let db = unsafe { db.as_mut() }.ok_or_else(|| null_argument("db"))?;
         let patch: Value = json::parse(unsafe { text(patch_json, "patch_json") }?)?;

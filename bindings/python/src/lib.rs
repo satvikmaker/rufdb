@@ -56,10 +56,7 @@ impl Lock {
 
     fn __enter__(&self, py: Python<'_>) -> PyResult<()> {
         let guard = py
-            .detach(|| {
-                let file: &dyn SyncAdapter<String> = &TextFileSync::new(&self.path);
-                file.lock()
-            })
+            .detach(|| TextFileSync::new(&self.path).lock())
             .map_err(py_error)?;
         *self.held.lock().unwrap_or_else(PoisonError::into_inner) = Some(guard);
         Ok(())

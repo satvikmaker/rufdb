@@ -52,7 +52,7 @@ impl Drop for Handle {
     }
 }
 
-const OK: i32 = Status::Ok as i32;
+const OK: Status = Status::Ok;
 
 #[test]
 fn a_whole_session() {
@@ -78,8 +78,8 @@ fn a_whole_session() {
 fn bad_arguments_are_reported() {
     let handle = Handle::open("{}");
     let one = c("1");
-    let check = |result: i32, status: Status, message: &str| {
-        assert_eq!(result, status as i32, "{message}");
+    let check = |result: Status, status: Status, message: &str| {
+        assert_eq!(result, status, "{message}");
         let error = last_error().unwrap();
         assert!(error.starts_with(message), "{error}");
     };
@@ -139,9 +139,9 @@ fn a_failed_write_leaves_the_data_alone_and_success_clears_the_error() {
     std::fs::create_dir(handle.path.to_str().unwrap()).unwrap();
     let patch = c(r#"{"a":2}"#);
     unsafe {
-        assert_eq!(rufdb_write(handle.db), Status::Io as i32);
+        assert_eq!(rufdb_write(handle.db), Status::Io);
         assert!(last_error().unwrap().contains("db.json"));
-        assert_eq!(rufdb_patch(handle.db, patch.as_ptr()), Status::Io as i32);
+        assert_eq!(rufdb_patch(handle.db, patch.as_ptr()), Status::Io);
     }
     assert_eq!(handle.data(), r#"{"a":1}"#);
     assert_eq!(last_error(), None);

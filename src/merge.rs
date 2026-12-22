@@ -20,19 +20,20 @@ pub fn json_merge_patch(target: &mut Value, patch: &Value) {
         *target = patch.clone();
         return;
     };
-    if !target.is_object() {
-        *target = Value::Object(Map::new());
-    }
-    let target = target.as_object_mut().expect("made an object above");
+    let mut merged = match target.take() {
+        Value::Object(object) => object,
+        _ => Map::new(),
+    };
     for (key, change) in patch {
         if change.is_null() {
             // Not `remove`: with serde_json's `preserve_order` that moves the
             // last key into the gap.
-            target.retain(|existing, _| existing != key);
+            merged.retain(|existing, _| existing != key);
         } else {
-            json_merge_patch(target.entry(key).or_insert(Value::Null), change);
+            json_merge_patch(merged.entry(key).or_insert(Value::Null), change);
         }
     }
+    *target = Value::Object(merged);
 }
 
 #[cfg(test)]

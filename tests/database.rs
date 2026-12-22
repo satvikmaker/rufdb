@@ -1,6 +1,6 @@
 //! `Low`, `LowSync`, `open` and the adapters that are not files.
 
-use rufdb::adapters::{JsonFileSync, Memory, MemorySync};
+use rufdb::adapters::{JsonFileSync, Memory, MemorySync, StorageBackend, WebStorage};
 use rufdb::{Adapter, Error, Low, LowSync, SyncAdapter};
 use serde::{Deserialize, Serialize};
 use tempfile::tempdir;
@@ -140,6 +140,25 @@ async fn the_async_database_behaves_the_same() {
     assert_eq!(full.data, 0);
     full.update(|n| *n += 1).await.unwrap_err();
     assert_eq!(full.data, 1);
+}
+
+/// A browser's storage when its quota is used up.
+struct FullStorage;
+
+impl StorageBackend for FullStorage {
+    fn get_item(&self, _: &str) -> Result<Option<String>, Error> {
+        Ok(None)
+    }
+    fn set_item(&self, _: &str, _: &str) -> Result<(), Error> {
+        Err(Error::custom("QuotaExceededError"))
+    }
+}
+
+#[test]
+fn a_write_that_the_storage_refuses_is_an_error() {
+    let mut db = LowSync::new(WebStorage::new("key", FullStorage), 1);
+    db.read().unwrap();
+    assert_eq!(db.write().unwrap_err().to_string(), "QuotaExceededError");
 }
 
 #[test]
