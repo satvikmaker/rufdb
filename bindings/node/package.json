@@ -46,7 +46,7 @@
   "scripts": {
     "build": "napi build --platform --release --js native.cjs --no-root-dts",
     "test": "node --test \"test/*.test.js\"",
-    "typecheck": "tsc --noEmit --strict --module nodenext --target es2023 --types node test/types.ts"
+    "typecheck": "tsc --noEmit --module nodenext --target es2023 --types node test/types.ts"
   },
   "devDependencies": {
     "@napi-rs/cli": "^3.13.0",

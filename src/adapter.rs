@@ -1,5 +1,3 @@
-use std::future::Future;
-
 use crate::error::Error;
 
 /// Holds an adapter's lock until dropped.
