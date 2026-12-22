@@ -16,3 +16,6 @@ __pycache__/
 # website
 website/dist/
 website/.astro/
+
+# Agent worktrees
+.claude/worktrees/

@@ -1,0 +1,14 @@
+version: 2
+updates:
+  - package-ecosystem: cargo
+    directories: [/, /bindings/node, /bindings/python]
+    schedule: { interval: monthly }
+    groups: { cargo: { patterns: ['*'] } }
+  - package-ecosystem: npm
+    directories: [/bindings/node, /website]
+    schedule: { interval: monthly }
+    groups: { npm: { patterns: ['*'] } }
+  - package-ecosystem: github-actions
+    directory: /
+    schedule: { interval: monthly }
+    groups: { actions: { patterns: ['*'] } }

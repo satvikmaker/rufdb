@@ -1,0 +1,23 @@
+name: Comparison
+
+# Runs bench/ on a machine that is doing nothing else, for the numbers in the
+# README and on the website.
+on:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  compare:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - run: npm ci && npm run build
+        working-directory: bindings/node
+      - run: npm install && npm start | tee "$GITHUB_STEP_SUMMARY"
+        working-directory: bench

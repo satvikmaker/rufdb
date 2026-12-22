@@ -1,0 +1,278 @@
+name: Release
+
+# Manual only, and a dry run unless told otherwise: crates.io, npm and PyPI all
+# keep what is published for good.
+#
+# There are no registry tokens in this repository. Each registry trusts this
+# workflow instead ("trusted publishing"), which has to be set up on its website
+# after the first release; see CONTRIBUTING.md.
+on:
+  workflow_dispatch:
+    inputs:
+      dry-run:
+        description: Build and check everything, but publish nothing
+        type: boolean
+        default: true
+      registries:
+        description: Which registries to publish to
+        type: choice
+        options: [all, crates.io, npm, PyPI, none]
+        default: all
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  check:
+    name: check the version
+    runs-on: ubuntu-latest
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - id: version
+        run: python3 .github/check-version.py >> "$GITHUB_OUTPUT"
+      - run: cat ".github/release-notes/${{ steps.version.outputs.version }}.md"
+      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - run: cargo publish --dry-run --all-features
+
+  node-binaries:
+    name: node ${{ matrix.target }}
+    needs: check
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: aarch64-pc-windows-msvc, os: windows-latest }
+          # glibc 2.17, so that old distributions work too.
+          - { target: x86_64-unknown-linux-gnu, os: ubuntu-latest, flags: --use-napi-cross }
+          - { target: aarch64-unknown-linux-gnu, os: ubuntu-latest, flags: --use-napi-cross }
+          - { target: x86_64-unknown-linux-musl, os: ubuntu-latest, flags: -x }
+          - { target: aarch64-unknown-linux-musl, os: ubuntu-latest, flags: -x }
+    defaults:
+      run:
+        working-directory: bindings/node
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: rustup toolchain install stable --profile minimal --target ${{ matrix.target }} --no-self-update && rustup default stable
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+      - if: endsWith(matrix.target, '-musl')
+        uses: mlugg/setup-zig@d1434d08867e3ee9daa34448df10607b98908d29 # v2.2.1
+      - if: endsWith(matrix.target, '-musl')
+        run: cargo install --locked cargo-zigbuild
+      - run: npm ci
+      - run: npm run build -- --target ${{ matrix.target }} ${{ matrix.flags }}
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: node-${{ matrix.target }}
+          path: |
+            bindings/node/*.node
+            bindings/node/native.cjs
+          if-no-files-found: error
+
+  npm-package:
+    name: pack the npm package
+    needs: node-binaries
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: node-*
+          path: bindings/node
+          merge-multiple: true
+      - name: Every platform has to be there
+        working-directory: bindings/node
+        run: |
+          ls -l *.node
+          test "$(ls *.node | wc -l)" -eq "$(node -p "require('./package.json').napi.targets.length")"
+          npm pack
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: npm-package
+          path: bindings/node/rufdb-*.tgz
+
+  # What a user gets, on the platforms they get it on.
+  npm-package-test:
+    name: npm package on ${{ matrix.name }}
+    needs: npm-package
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { name: Linux x64, os: ubuntu-latest }
+          - { name: Linux arm64, os: ubuntu-24.04-arm }
+          - { name: Alpine x64, os: ubuntu-latest, image: 'node:22-alpine' }
+          - { name: Alpine arm64, os: ubuntu-24.04-arm, image: 'node:22-alpine' }
+          - { name: macOS arm64, os: macos-latest }
+          - { name: macOS x64, os: macos-15-intel }
+          - { name: Windows x64, os: windows-latest }
+          - { name: Windows arm64, os: windows-11-arm }
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 22
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+          path: package-test
+      - name: Install it in an empty project and run the tests against it
+        shell: bash
+        run: |
+          cp -r bindings/node/test package-test/test
+          cat > package-test/run.sh <<'SCRIPT'
+          set -e
+          npm init -y > /dev/null
+          npm install --no-audit --no-fund ./rufdb-*.tgz lodash
+          npm pkg set type=module
+          node --test "test/*.test.js"
+          SCRIPT
+          cd package-test
+          if [ -n "${{ matrix.image }}" ]; then
+            docker run --rm -v "$PWD:/test" -w /test ${{ matrix.image }} sh run.sh
+          else
+            bash run.sh
+          fi
+
+  wheels:
+    name: wheel ${{ matrix.target }} ${{ matrix.manylinux }}
+    needs: check
+    runs-on: ${{ matrix.os }}
+    strategy:
+      matrix:
+        include:
+          - { target: aarch64-apple-darwin, os: macos-latest }
+          - { target: x86_64-apple-darwin, os: macos-latest }
+          - { target: x86_64-pc-windows-msvc, os: windows-latest }
+          - { target: aarch64-pc-windows-msvc, os: windows-11-arm }
+          - { target: x86_64, os: ubuntu-latest, manylinux: '2014' }
+          - { target: aarch64, os: ubuntu-24.04-arm, manylinux: '2014' }
+          - { target: x86_64, os: ubuntu-latest, manylinux: musllinux_1_2 }
+          - { target: aarch64, os: ubuntu-24.04-arm, manylinux: musllinux_1_2 }
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
+        with:
+          python-version: '3.13'
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          target: ${{ matrix.target }}
+          manylinux: ${{ matrix.manylinux }}
+          args: --release --out dist
+          working-directory: bindings/python
+      - name: Test the wheel, where this machine can run it
+        if: matrix.target != 'x86_64-apple-darwin' && matrix.manylinux != 'musllinux_1_2'
+        shell: bash
+        run: |
+          pip install --no-index --find-links bindings/python/dist rufdb
+          python -m unittest discover bindings/python/tests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-${{ matrix.target }}-${{ matrix.manylinux || 'native' }}
+          path: bindings/python/dist
+          if-no-files-found: error
+
+  sdist:
+    name: sdist
+    needs: check
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
+        with:
+          command: sdist
+          args: --out dist
+          working-directory: bindings/python
+      - name: Build and test it the way pip does without a wheel
+        run: |
+          pip install bindings/python/dist/*.tar.gz
+          python -m unittest discover bindings/python/tests
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: wheel-sdist
+          path: bindings/python/dist
+
+  publish-crates:
+    name: publish to crates.io
+    needs: [check, npm-package-test, wheels, sdist]
+    if: ${{ !inputs.dry-run && contains(fromJSON('["all", "crates.io"]'), inputs.registries) }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: rust-lang/crates-io-auth-action@3268eb413133e2960fa4ae0e963ca76380c54cd9 # v1.0.6
+        id: auth
+      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
+      - run: cargo publish --all-features
+        env:
+          CARGO_REGISTRY_TOKEN: ${{ steps.auth.outputs.token }}
+
+  publish-npm:
+    name: publish to npm
+    needs: [check, npm-package-test, wheels, sdist]
+    if: ${{ !inputs.dry-run && contains(fromJSON('["all", "npm"]'), inputs.registries) }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 24
+          registry-url: https://registry.npmjs.org
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: npm-package
+      # Trusted publishing needs npm 11.5.1 or newer.
+      - run: npm install -g npm@11
+      - run: npm publish ./rufdb-*.tgz --provenance --access public
+
+  publish-pypi:
+    name: publish to PyPI
+    needs: [check, npm-package-test, wheels, sdist]
+    if: ${{ !inputs.dry-run && contains(fromJSON('["all", "PyPI"]'), inputs.registries) }}
+    runs-on: ubuntu-latest
+    environment: release
+    permissions:
+      id-token: write
+    steps:
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          pattern: wheel-*
+          path: dist
+          merge-multiple: true
+      - uses: pypa/gh-action-pypi-publish@7245906fb61fa33a13554f9d5fb856fe61758086 # v1.14.3
+
+  github-release:
+    name: tag and release on GitHub
+    needs: [check, publish-crates, publish-npm, publish-pypi]
+    if: ${{ !cancelled() && !failure() && !inputs.dry-run }}
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: |
+          notes=".github/release-notes/$VERSION.md"
+          gh release create "v$VERSION" --target "$GITHUB_SHA" \
+            --title "$(sed -n '1s/^# //p' "$notes")" --notes-file <(sed 1,2d "$notes")
+        env:
+          GH_TOKEN: ${{ github.token }}
+          VERSION: ${{ needs.check.outputs.version }}

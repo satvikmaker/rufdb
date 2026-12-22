@@ -1,0 +1,13 @@
+{
+  "private": true,
+  "type": "module",
+  "description": "Compares rufdb with lowdb 7 and lowdb 8. Run with `npm start`.",
+  "scripts": {
+    "start": "node compare.js"
+  },
+  "dependencies": {
+    "lowdb7": "npm:lowdb@7.0.1",
+    "lowdb8": "npm:lowdb@8.0.3",
+    "rufdb": "file:../bindings/node"
+  }
+}
