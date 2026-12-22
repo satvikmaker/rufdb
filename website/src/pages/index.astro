@@ -3,7 +3,7 @@ import { Code, TabItem, Tabs } from '@astrojs/starlight/components'
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
 
 import OneFile from '../components/OneFile.astro'
-import comparison from '../data/comparison.json'
+import Results from '../components/Results.astro'
 
 const url = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${path}`
 const repository = 'https://github.com/satvikmaker/rufdb'
@@ -154,34 +154,10 @@ const promises = [
         frame="none"
         code={`- import { JSONFilePreset } from 'lowdb/node'\n+ import { JSONFilePreset } from 'rufdb/node'`}
       />
-      {
-        !('pending' in comparison) && (
-          <>
-            <div class="scroll">
-              <table>
-                <thead>
-                  <tr>
-                    <th />
-                    {comparison.databases.map(name => <th scope="col">{name}</th>)}
-                  </tr>
-                </thead>
-                <tbody>
-                  {comparison.rows.map(({ label, values }) => (
-                    <tr>
-                      <th scope="row">{label}</th>
-                      {values.map(value => <td>{value}</td>)}
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-            <p class="note">
-              Measured on {comparison.date} on a GitHub Actions runner.{' '}
-              <a href={url('docs/project/comparison/')}>How, and where lowdb 8 is the better choice</a>
-            </p>
-          </>
-        )
-      }
+      <div class="results">
+        <Results />
+        <p><a href={url('docs/project/comparison/')}>How this was measured, and where lowdb 8 is the better choice</a></p>
+      </div>
     </section>
 
     <section>
@@ -278,38 +254,39 @@ const promises = [
   dd {
     margin: 0.35rem 0 0;
   }
-  .scroll {
+  .results {
     margin-top: 2rem;
     overflow-x: auto;
+    font-size: 0.95rem;
   }
-  table {
+  .results :global(p) {
+    margin-top: 0.8rem;
+    font-size: 0.9rem;
+    color: var(--muted);
+  }
+  .results :global(table) {
     width: 100%;
     border-collapse: collapse;
     font-variant-numeric: tabular-nums;
   }
-  th,
-  td {
+  .results :global(th),
+  .results :global(td) {
     padding: 0.6rem 1rem 0.6rem 0;
     border-bottom: 1px solid var(--line);
     text-align: start;
     font-weight: 400;
     white-space: nowrap;
   }
-  thead th {
+  .results :global(thead th) {
     color: var(--sl-color-white);
     font-weight: 650;
   }
-  td:first-of-type {
+  .results :global(td:first-of-type) {
     color: var(--sl-color-white);
     font-weight: 650;
   }
   .more {
     margin-top: 0.8rem;
-  }
-  .note {
-    margin-top: 0.8rem;
-    font-size: 0.9rem;
-    color: var(--muted);
   }
   code {
     font-size: 0.9em;

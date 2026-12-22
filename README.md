@@ -114,11 +114,19 @@ The data in a transaction is what is in the file at that moment, not what your p
 
 ## How it compares
 
-@@COMPARISON@@
+Measured on **22 December 2026** on a GitHub Actions runner (Node 24.24.0, Linux x64, 4 × AMD EPYC 9V45 96-Core Processor), with lowdb 7.0.1 and 8.0.3:
+
+| | rufdb 2.0 | lowdb 7 | lowdb 8 |
+|---|---|---|---|
+| 8 processes add 1 to a number, 100 times each | **800 of 800** | 756 of 800 | 406 of 800 |
+| Additions that reported success | **800** | 773 | 407 |
+| Permissions of a 0600 file after an update | **0600** | 0644 | **0600** |
+| One update among 100 records | 0.26 ms | 0.26 ms | **0.0087 ms** |
+| One update among 10,000 records | 4.5 ms | 4.7 ms | **0.0083 ms** |
 
 **lowdb 7** is where the API comes from. It is a fine library for one process, and rufdb reads and writes the same files.
 
-**lowdb 8** is a new design: a `.jsonl` log that every update adds a line to, for one process at a time. It is by far the fastest at updates, and refuses to continue when another process has changed the file, which is what the first rows show. It has no adapters, presets or async API. If one process owns your data and changes it often, use it.
+**lowdb 8** is a new design: a `.jsonl` log that every update adds a line to, for one process at a time. It is by far the fastest at updates. When another process has changed the file it reports an error and stops, which is what the first two rows show. It has no adapters, presets or async API. If one process owns your data and changes it often, use it.
 
 **SQLite** is what to use for more than a few megabytes, many writes per second, or queries that need an index. rufdb holds all of the data in memory and writes the whole file every time.
 

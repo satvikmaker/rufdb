@@ -94,13 +94,19 @@ fn set_creates_what_is_missing() {
 
     cli.fails(
         &["db.json", "set", "posts.5", "1"],
-        "'5' is not an index into 'posts', which has 1 items",
+        "'5' is not an index into 'posts', which has length 1",
     );
     cli.fails(
         &["db.json", "set", "posts.0.tags.1.x", "1"],
         "'posts.0.tags.1' is not an object or an array",
     );
     assert_eq!(cli.contents(), contents);
+
+    cli.ok(&["list.json", "init", "[1, 2]"]);
+    cli.fails(
+        &["list.json", "set", "x", "1"],
+        "'x' is not an index into the array in the file, which has length 2",
+    );
 }
 
 #[test]

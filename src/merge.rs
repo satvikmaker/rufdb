@@ -97,6 +97,15 @@ mod tests {
         );
     }
 
+    /// Even where there was no object to delete from.
+    #[test]
+    fn nested_nulls_are_never_stored() {
+        assert_eq!(
+            patched(&json!({"a": 1}), &json!({"a": {"b": null}})),
+            json!({"a": {}})
+        );
+    }
+
     #[test]
     fn empty_patch_leaves_target_untouched() {
         assert_eq!(

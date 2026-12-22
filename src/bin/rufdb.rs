@@ -202,9 +202,12 @@ fn set(data: &mut Value, path: &str, value: Value) -> Result<(), Error> {
             Value::Array(array) => {
                 let length = array.len();
                 let index = index(segment).filter(|&i| i <= length).ok_or_else(|| {
+                    let array = match &segments[..i] {
+                        [] => "the array in the file".into(),
+                        path => format!("'{}'", path.join(".")),
+                    };
                     Error::custom(format!(
-                        "'{segment}' is not an index into '{}', which has {length} items",
-                        segments[..i].join(".")
+                        "'{segment}' is not an index into {array}, which has length {length}"
                     ))
                 })?;
                 if index == length {

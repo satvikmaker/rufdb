@@ -1,5 +1,7 @@
 ---
 import comparison from '../data/comparison.json'
+
+const day = new Date(comparison.date).toLocaleDateString('en-GB', { dateStyle: 'long', timeZone: 'UTC' })
 ---
 
 <table>
@@ -21,4 +23,6 @@ import comparison from '../data/comparison.json'
   </tbody>
 </table>
 
-<p>{comparison.environment}.</p>
+<p>
+  Measured on {day} on a GitHub Actions runner ({comparison.environment}), with lowdb 7.0.1 and 8.0.3.
+</p>

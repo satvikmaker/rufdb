@@ -24,6 +24,6 @@ rufdb keeps all of the data in memory and writes the whole file every time. Both
 
 **SQLite** is the answer to most of the above. It is also one file, it is as reliable as software gets, and Node.js and Python come with it. Its file is not readable without SQLite, and you need tables and queries. If you are unsure whether you will outgrow a JSON file, you probably will: start with SQLite.
 
-**lowdb 8** updates its file hundreds of times faster than rufdb, by adding to it instead of rewriting it. It is for JavaScript, for one process at a time, and keeps its data as a log of changes and not as a plain JSON document. See [Coming from lowdb](/rufdb/docs/from-lowdb/#what-about-lowdb-8).
+**lowdb 8** updates its file tens to hundreds of times faster than rufdb, by adding to it instead of rewriting it. It is for JavaScript, for one process at a time, and keeps its data as a log of changes and not as a plain JSON document. See [Coming from lowdb](/rufdb/docs/from-lowdb/#what-about-lowdb-8).
 
 **A JSON file and nothing else** is fine when losing it does not matter, and one program writes it now and then.
