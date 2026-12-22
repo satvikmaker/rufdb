@@ -73,7 +73,7 @@ pub use merge::json_merge_patch;
 pub fn open<T: Serialize + DeserializeOwned>(
     path: impl Into<PathBuf>,
     default_data: T,
-) -> Result<LowSync<T, adapters::JsonFileSync<T>>, Error> {
+) -> Result<LowSync<T>, Error> {
     let mut db = LowSync::new(adapters::JsonFileSync::new(path), default_data);
     db.read()?;
     Ok(db)
@@ -84,7 +84,7 @@ pub fn open<T: Serialize + DeserializeOwned>(
 pub async fn open_async<T: Serialize + DeserializeOwned + Send + 'static>(
     path: impl Into<PathBuf>,
     default_data: T,
-) -> Result<Low<T, adapters::JsonFile<T>>, Error> {
+) -> Result<Low<T>, Error> {
     let mut db = Low::new(adapters::JsonFile::new(path), default_data);
     db.read().await?;
     Ok(db)

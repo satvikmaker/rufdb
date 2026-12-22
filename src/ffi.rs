@@ -19,11 +19,10 @@ use std::ptr;
 
 use serde_json::Value;
 
-use crate::adapters::JsonFileSync;
 use crate::{Error, LowSync, json, json_merge_patch};
 
 /// What a `rufdb_db *` points to.
-pub type Db = LowSync<Value, JsonFileSync<Value>>;
+pub type Db = LowSync<Value>;
 
 /// What the functions that return an `int32_t` return.
 #[repr(i32)]
