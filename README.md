@@ -118,23 +118,28 @@ In JavaScript, every update is a transaction. The data in it is what is in the f
 
 ## How it compares
 
-Measured on **22 December 2026** on a GitHub Actions runner (Node 24.24.0, Linux x64, 4 × AMD EPYC 9V45 96-Core Processor), with lowdb 7.0.1 and 8.0.3:
-
-| | rufdb 2.0 | lowdb 7 | lowdb 8 |
+| | rufdb 3 | lowdb 7 | lowdb 8 |
 |---|---|---|---|
-| 8 processes add 1 to a number, 100 times each | **800 of 800** | 756 of 800 | 406 of 800 |
-| Additions that reported success | **800** | 773 | 407 |
-| Permissions of a 0600 file after an update | **0600** | 0644 | **0600** |
-| One update among 100 records | 0.26 ms | 0.26 ms | **0.0087 ms** |
-| One update among 10,000 records | 4.5 ms | 4.7 ms | **0.0083 ms** |
+| Change one of 100 records | **3.6 µs** | 320 µs | 4.1 µs |
+| Change one of 10,000 records | **4.1 µs** | 8.3 ms | 4.5 µs |
+| Change one of 100,000 records | 4.7 µs | 78 ms | **4.6 µs** |
+| Add one to 10,000 records | **4.7 µs** | 8.2 ms | 5.1 µs |
+| Change all of 10,000 records | **6.1 ms** | 8.1 ms | 13 ms |
+| Look through 10,000 records | **39 µs** | 40 µs | 1.6 ms |
+| Open a file with 10,000 records | 9.6 ms | 9.4 ms | **6.3 ms** |
+| A program that opens a small file, changes it and ends | 48 ms | 51 ms | **46 ms** |
+| 8 programs add 1 to a number, 100 times each | **800 of 800** | 765 of 800 | 600 of 800 |
+| How long that took | 120 ms | 4.0 s | 120 ms |
 
-**lowdb 7** is where the API comes from. It is a fine library for one process, and rufdb reads and writes the same files.
+Measured on **23 December 2026** in a container on Linux 6.18.60-instabox x64, 4 × AMD EPYC, with Node.js 24.24.0, lowdb 7.0.1 and 8.0.3. Every number is the median of nine rounds.
 
-**lowdb 8** is a new design: a `.jsonl` log that every update adds a line to, for one process at a time. It is by far the fastest at updates. When another process has changed the file it reports an error and stops, which is what the first two rows show. It has no adapters, presets or async API. If one process owns your data and changes it often, use it.
+**lowdb 7** is where the API comes from. It is a fine library for one process and a small file. It writes all of the file for every change, so the time grows with the file.
 
-**SQLite** is what to use for more than a few megabytes, many writes per second, or queries that need an index. rufdb holds all of the data in memory and writes the whole file every time.
+**lowdb 8** is a new design: a `.jsonl` log that every update adds a line to. rufdb 3 learned that from it, and keeps the changes beside the file, so that `db.json` stays plain JSON. lowdb 8 opens a large file faster. It is for one process at a time: when another one has changed the file, it reports an error and stops.
 
-The [comparison page](https://satvikmaker.github.io/rufdb/docs/project/comparison/) says how this was measured and how to repeat it.
+**SQLite** is what to use for more than some tens of megabytes, or for queries that need an index. rufdb holds all of the data in memory.
+
+Python and Rust still write the whole file for every change. The [comparison page](https://satvikmaker.github.io/rufdb/docs/project/comparison/) has the rest of the numbers, how they were measured, and how to repeat that.
 
 ## Coming from lowdb
 

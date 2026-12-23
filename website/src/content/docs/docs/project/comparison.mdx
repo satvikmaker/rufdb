@@ -16,9 +16,9 @@ rufdb is `RufDB` with a `JSONFile` here, and lowdb 7 is `Low` with its own. A re
 
 **Looking through the data.** With rufdb and lowdb 7, `db.data` is made of plain objects. lowdb 8 checks every access, to protect the data from changes outside of `update`.
 
-**Opening a file.** Here lowdb 8 is the fastest. Its file has no line breaks and spaces, so there is less to parse. rufdb also makes a copy of the data, so that a program that changes `db.data` by mistake cannot damage what is stored. That copy also takes memory, as you can see in the table below.
+**Opening a file.** Here lowdb 8 is the fastest. Its file has no line breaks and spaces, so there is less to parse. rufdb also makes a copy of the data, so that a program that changes `db.data` by mistake cannot damage what is stored. That copy also takes memory: about as much as lowdb 8 needs, and twice as much as lowdb 7.
 
-**Eight programs, one number.** Each opens the same file and adds 1 to a number in it, 100 times. With rufdb, every update is a transaction. lowdb 7 has none, so the program reads the file again right before each update, which is the best it can do. lowdb 8 does not promise to survive this: it says that one process may have a file open, notices when another has changed it, and refuses to go on. The row is here because the situation is common.
+**Eight programs, one number.** Each opens the same file and adds 1 to a number in it, 100 times. With rufdb, every update is a transaction. lowdb 7 has none, so the program reads the file again right before each update, which is the best it can do. Its file can even be damaged: in one round of an earlier run, it was no longer valid JSON at the end. lowdb 8 does not promise to survive this: it says that one process may have a file open, notices when another has changed it, and refuses to go on. The row is here because the situation is common.
 
 Nobody is asked to survive a power cut in this table. rufdb can, with [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts), and what that costs is in the table below.
 

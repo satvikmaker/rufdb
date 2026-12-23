@@ -17,7 +17,7 @@ The fast one. In JavaScript, an update takes a few microseconds, however large t
 
 Compared to 2.0, with 10,000 records:
 
-- An update with `RufDB` instead of `Low`: over a thousand times.
+- An update with `RufDB` instead of `Low`: about a thousand times.
 - Durable updates in JavaScript that do not wait for each other share the wait for the disk.
 - Writing whole files from JavaScript and Python. They write compact JSON, and Rust adds the line breaks and spaces. In Python that is several times as fast.
 
