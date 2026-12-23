@@ -48,6 +48,11 @@ serde = "1.0.230"
 # The default float parser is faster, but can be off by the last bit.
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
 tokio = { version = "1.55.0", features = ["rt", "sync"], optional = true }
+xxhash-rust = { version = "0.8.21", features = ["xxh3"] }
+
+# To ask for less than `std` does: see `Links` in `src/fs.rs`.
+[target.'cfg(target_os = "linux")'.dependencies]
+rustix = { version = "1.1.2", features = ["fs"] }
 
 [dev-dependencies]
 futures-util = { version = "0.3.34", default-features = false, features = ["std"] }

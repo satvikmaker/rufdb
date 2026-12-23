@@ -3,12 +3,17 @@
 //! `index.js` builds the public API on top. JSON is left to V8, which builds
 //! JavaScript values without a native call for each.
 
+mod hot;
+
 use std::io::{self, ErrorKind};
+use std::path::PathBuf;
+use std::sync::{Arc, Mutex, MutexGuard};
 
 use napi::JsValue;
-use napi::bindgen_prelude::{Env, Error, PromiseRaw, Result, ToNapiValue};
+use napi::bindgen_prelude::{Env, Error, Object, PromiseRaw, Result, ToNapiValue};
 use napi_derive::napi;
 use rufdb::adapters;
+use rufdb::journal;
 use rufdb::{Adapter, LockGuard, SyncAdapter};
 
 /// System errors that have no `ErrorKind`, or share one that Node tells apart.
@@ -140,4 +145,148 @@ impl TextFile {
         let file = self.0.clone();
         promise(env, async move { Ok(Lock(Some(file.lock().await?))) })
     }
+}
+
+/// Run blocking work on the thread pool.
+async fn blocking<T: Send + 'static>(
+    work: impl FnOnce() -> std::result::Result<T, rufdb::Error> + Send + 'static,
+) -> std::result::Result<T, rufdb::Error> {
+    let result = napi::tokio::task::spawn_blocking(work).await;
+    result.unwrap_or_else(|e| Err(rufdb::Error::custom(e)))
+}
+
+fn read(journal: &mut journal::Journal) -> std::result::Result<Option<Vec<String>>, rufdb::Error> {
+    let read = journal.read()?;
+    Ok(read.map(|(text, changes)| vec![text, changes]))
+}
+
+/// See `rufdb::journal`. `index.js` takes care that only one operation at a time
+/// uses it.
+#[napi]
+pub struct Journal {
+    journal: Arc<Mutex<journal::Journal>>,
+    path: PathBuf,
+    durable: bool,
+}
+
+impl Journal {
+    fn get(&self) -> MutexGuard<'_, journal::Journal> {
+        self.journal.lock().unwrap_or_else(|e| e.into_inner())
+    }
+}
+
+#[napi]
+impl Journal {
+    #[napi(constructor)]
+    pub fn new(env: &Env, path: String, durable: bool) -> Result<Self> {
+        let path = PathBuf::from(path);
+        let journal = journal::Journal::new(&path, durable).map_err(|e| js_error(env, &e))?;
+        Ok(Self {
+            path: journal.path().to_owned(),
+            journal: Arc::new(Mutex::new(journal)),
+            durable,
+        })
+    }
+
+    #[napi(getter)]
+    pub fn path(&self) -> String {
+        self.path.to_string_lossy().into_owned()
+    }
+
+    #[napi(getter)]
+    pub fn durable(&self) -> bool {
+        self.durable
+    }
+
+    /// The text of the file, and the changes that are not in it yet.
+    #[napi]
+    pub fn read_sync(&self, env: &Env) -> Result<Option<Vec<String>>> {
+        read(&mut self.get()).map_err(|e| js_error(env, &e))
+    }
+
+    #[napi]
+    pub fn read<'env>(&self, env: &'env Env) -> Result<PromiseRaw<'env, Option<Vec<String>>>> {
+        let journal = Arc::clone(&self.journal);
+        promise(
+            env,
+            blocking(move || read(&mut journal.lock().unwrap_or_else(|e| e.into_inner()))),
+        )
+    }
+
+    /// `begin` and `append`: see the `hot` module.
+    #[napi]
+    pub fn hot<'env>(&self, env: &'env Env) -> Result<Object<'env>> {
+        let mut functions = Object::new(env)?;
+        functions.set("begin", hot::function(env, &self.journal, hot::begin)?)?;
+        functions.set("append", hot::function(env, &self.journal, hot::append)?)?;
+        Ok(functions)
+    }
+
+    #[napi]
+    pub fn wait_for_lock_sync(&self, env: &Env) -> Result<()> {
+        let lock = journal::Journal::wait_for_lock(&self.path).map_err(|e| js_error(env, &e))?;
+        self.get().locked_with(lock);
+        Ok(())
+    }
+
+    #[napi]
+    pub fn wait_for_lock<'env>(&self, env: &'env Env) -> Result<PromiseRaw<'env, ()>> {
+        let (journal, path) = (Arc::clone(&self.journal), self.path.clone());
+        let (sender, receiver) = napi::tokio::sync::oneshot::channel();
+        // Not on the pool: see `wait_for_lock` in the `rufdb` crate.
+        std::thread::spawn(move || {
+            let lock = journal::Journal::wait_for_lock(&path);
+            let _ = sender.send(lock.map(|lock| {
+                let mut journal = journal.lock().unwrap_or_else(|e| e.into_inner());
+                journal.locked_with(lock);
+            }));
+        });
+        promise(env, async { receiver.await.expect("the thread always sends") })
+    }
+
+    #[napi]
+    pub fn replace(&self, env: &Env, text: String) -> Result<()> {
+        let mut journal = self.get();
+        let result = journal.replace(&text);
+        result
+            .and_then(|()| journal.unlock())
+            .map_err(|e| js_error(env, &e))
+    }
+
+    #[napi]
+    pub fn unlock(&self, env: &Env) -> Result<()> {
+        self.get().unlock().map_err(|e| js_error(env, &e))
+    }
+
+    #[napi]
+    pub fn forget(&self) {
+        self.get().forget();
+    }
+
+    /// Make sure that what was appended survives a power cut.
+    #[napi]
+    pub fn flush<'env>(&self, env: &'env Env) -> Result<PromiseRaw<'env, ()>> {
+        let flush = self.get().flush();
+        promise(env, blocking(flush))
+    }
+
+    #[napi]
+    pub fn close_sync(&self, env: &Env) -> Result<()> {
+        let close = self.get().close();
+        close
+            .and_then(|close| close())
+            .map_err(|e| js_error(env, &e))
+    }
+
+    #[napi]
+    pub fn close<'env>(&self, env: &'env Env) -> Result<PromiseRaw<'env, ()>> {
+        let close = self.get().close();
+        promise(env, blocking(move || close?()))
+    }
+}
+
+/// Put the changes that are only in journals in their JSON files.
+#[napi]
+pub fn fold_all() {
+    journal::fold_all();
 }

@@ -10,7 +10,7 @@ publish = false
 crate-type = ["cdylib"]
 
 [dependencies]
-napi = { version = "3.18.0", default-features = false, features = ["tokio_rt"] }
+napi = { version = "3.18.0", default-features = false, features = ["napi5", "tokio_rt"] }
 napi-derive = "3.9.0"
 rufdb = { path = "../.." }
 

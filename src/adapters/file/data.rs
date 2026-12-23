@@ -145,7 +145,7 @@ impl<T: Send + 'static> Adapter<T> for DataFile<T> {
     async fn read(&self) -> Result<Option<T>, Error> {
         let path = self.path().to_owned();
         let format = Arc::clone(&self.format);
-        blocking(move || format.parse_from(&path, super::fs::read(&path)?)).await
+        blocking(move || format.parse_from(&path, crate::journal::read(&path)?)).await
     }
 
     fn write(&self, data: &T) -> impl Future<Output = Result<(), Error>> + Send {

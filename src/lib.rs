@@ -53,6 +53,9 @@ pub mod adapters;
 mod error;
 #[cfg(feature = "ffi")]
 pub mod ffi;
+mod fs;
+#[doc(hidden)]
+pub mod journal;
 mod json;
 mod low;
 mod merge;

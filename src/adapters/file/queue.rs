@@ -8,9 +8,10 @@ use std::thread;
 
 use tokio::sync::{Mutex as AsyncMutex, oneshot};
 
-use super::fs;
 use crate::adapter::{Adapter, LockGuard};
 use crate::error::{Error, Operation};
+use crate::fs::{Flush, LockFile};
+use crate::journal;
 
 /// The async counterpart of [`TextFileSync`](super::TextFileSync). Needs a
 /// Tokio runtime.
@@ -74,14 +75,14 @@ pub(super) async fn blocking<R: Send + 'static>(
 /// Take the file lock on a thread of its own. Tokio's pool has a limited number
 /// of threads, and if all of them waited here, the transaction they wait for
 /// would find none to write with.
-async fn wait_for_lock(file: Arc<Shared>) -> Result<File, Error> {
+async fn wait_for_lock(file: Arc<Shared>) -> Result<LockFile, Error> {
     let (sender, receiver) = oneshot::channel();
     let path = file.path.clone();
     thread::Builder::new()
         .name("rufdb lock".into())
         // Nobody receives it if the transaction was abandoned. That drops the
         // file, and with it the lock.
-        .spawn(move || sender.send(fs::lock(&file.path)))
+        .spawn(move || sender.send(LockFile::lock(&file.path)))
         .map_err(|e| Error::io(Operation::Lock, &path, e))?;
     receiver.await.expect("the thread always sends")
 }
@@ -160,13 +161,14 @@ impl TextFile {
                 };
                 (queue.newest, text, mem::take(&mut queue.durable))
             };
-            let transaction_lock = locked(&file.lock).upgrade();
+            let transaction_lock = LockFile::upgrade(&file.lock);
 
             // The turn and the lock move into the work: if this future is
             // dropped, nobody else may write until the write has really ended.
             blocking(move || {
-                let _held = (turn, transaction_lock);
-                let outcome = fs::replace(&file.path, &text, durable);
+                let _turn = turn;
+                let flush = Flush::if_durable(durable);
+                let outcome = journal::replace(&file.path, &text, flush, transaction_lock);
                 let mut queue = locked(&file.queue);
                 queue.finished = covers;
                 queue.outcome = outcome.clone();
@@ -180,7 +182,7 @@ impl TextFile {
 impl Adapter<String> for TextFile {
     async fn read(&self) -> Result<Option<String>, Error> {
         let file = Arc::clone(&self.file);
-        blocking(move || fs::read(&file.path)).await
+        blocking(move || journal::read(&file.path)).await
     }
 
     fn write(&self, data: &String) -> impl Future<Output = Result<(), Error>> + Send {
@@ -190,8 +192,8 @@ impl Adapter<String> for TextFile {
     async fn lock(&self) -> Result<LockGuard, Error> {
         let turn = Arc::clone(&self.file.transacting).lock_owned().await;
         let file = Arc::clone(&self.file);
-        let lock = Arc::new(wait_for_lock(file).await?);
-        *locked(&self.file.lock) = Arc::downgrade(&lock);
+        let lock = wait_for_lock(file).await?;
+        lock.remember_in(&self.file.lock);
         Ok(LockGuard::new((lock, turn)))
     }
 }
