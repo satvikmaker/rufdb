@@ -140,7 +140,7 @@ rust.forEach((example, i) => {
 const c = examples.filter(({ language, code }) => language === 'c' && /^int main/m.test(code))
 if (c.length > 0) {
   const library = ['rustc', '--quiet', '--lib', '--features', 'ffi', '--crate-type', 'staticlib', '--', '--print', 'native-static-libs']
-  const built = run('cargo', library, repository)
+  const built = run('cargo', library, repository, { CARGO_TERM_COLOR: 'never' })
   const needs = built.stderr.match(/native-static-libs: (.*)/)?.[1].split(' ') ?? []
   const directory = path.join(process.env.CARGO_TARGET_DIR ?? path.join(repository, 'target'), 'debug')
   for (const example of c) {
