@@ -7,7 +7,7 @@ import comparison from '../data/comparison.json'
 const panels = [
   { what: 'update', title: 'Change one of 10,000 records', note: 'lowdb 7 writes the whole file. The others write what changed.' },
   { what: 'read', title: 'Look through all of them', note: 'lowdb 8 checks every access. The others give you plain objects.' },
-  { what: 'open', title: 'Open the file', note: 'lowdb 8 wins this one. Its file has no line breaks and spaces to read.' }
+  { what: 'open', title: 'Open the file', note: 'lowdb 8 wins this one. It reads synchronously, and its file has no line breaks and spaces.' }
 ].map(panel => {
   const bars = columns.map(name => {
     const { median, rounds } = comparison.results.find(

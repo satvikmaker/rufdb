@@ -40,7 +40,7 @@ rufdb <file> init [json]
 Creates the file. It is an error if the file exists already, so it never overwrites anything.
 
 <Spec>
-  <Param name="json" type="JSON" default="{}">What to put into it.</Param>
+  <Param name="json" default="{}">What to put into it.</Param>
 </Spec>
 
 ```console
@@ -58,8 +58,8 @@ rufdb <file> set <path> <json>
 Sets the value at a path, in place of what is there. It creates the file, and the objects and arrays on the way, if they are missing.
 
 <Spec>
-  <Param name="path" type="path">Where. See [Paths](#paths). The index just past the end of an array adds to it.</Param>
-  <Param name="json" type="JSON">The value. See [Values](#values).</Param>
+  <Param name="path">Where. See [Paths](#paths). The index just past the end of an array adds to it.</Param>
+  <Param name="json">The value. See [Values](#values).</Param>
 </Spec>
 
 ```console
@@ -78,7 +78,7 @@ rufdb <file> get [path]
 Prints JSON, indented by two spaces. It includes changes that a running JavaScript program has made and that are [not in the file yet](/rufdb/docs/guides/safe-writes/#how-a-small-change-is-written).
 
 <Spec>
-  <Param name="path" type="path" optional>What to print. Without it, everything.</Param>
+  <Param name="path" optional>What to print. Without it, everything.</Param>
 </Spec>
 
 ```console
@@ -115,7 +115,7 @@ rufdb <file> patch <json>
 Applies a [JSON Merge Patch](https://datatracker.ietf.org/doc/html/rfc7396): several changes in one step, which nobody sees half of. It creates the file if it is missing.
 
 <Spec>
-  <Param name="json" type="JSON">
+  <Param name="json">
     The change. A `null` deletes that key, objects are merged, and everything else, arrays included, replaces what was there.
   </Param>
 </Spec>
@@ -139,7 +139,7 @@ rufdb <file> delete <path>
 Deletes a key from an object, or an item from an array. The items after it move up.
 
 <Spec>
-  <Param name="path" type="path">What to delete. It is an error if there is nothing.</Param>
+  <Param name="path">What to delete. It is an error if there is nothing.</Param>
 </Spec>
 
 ```console
