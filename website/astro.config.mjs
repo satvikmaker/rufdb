@@ -27,15 +27,22 @@ export default defineConfig({
         { tag: 'meta', attrs: { property: 'og:image', content: `${site}${base}/og.png` } },
         { tag: 'meta', attrs: { name: 'twitter:card', content: 'summary_large_image' } }
       ],
-      components: { Hero: './src/components/Hero.astro' },
+      components: { Hero: './src/components/Hero.astro', PageTitle: './src/components/PageTitle.astro' },
       sidebar: [
         {
           label: 'Start here',
-          items: ['docs', 'docs/quick-start', 'docs/from-lowdb', 'docs/when-to-use-it']
+          items: [
+            'docs',
+            'docs/quick-start',
+            'docs/features',
+            'docs/from-lowdb',
+            'docs/when-to-use-it'
+          ]
         },
         {
           label: 'Guides',
           items: [
+            'docs/guides/recipes',
             'docs/guides/transactions',
             'docs/guides/safe-writes',
             'docs/guides/several-languages',
@@ -46,6 +53,7 @@ export default defineConfig({
         {
           label: 'Reference',
           items: [
+            { label: 'Overview', slug: 'docs/reference' },
             'docs/reference/javascript',
             'docs/reference/python',
             'docs/reference/rust',

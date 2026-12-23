@@ -147,6 +147,20 @@ class DatabaseTest(unittest.TestCase):
             thread.join()
         self.assertEqual(self.stored(), {"n": 100})
 
+    def test_a_write_waits_for_a_transaction(self):
+        db = rufdb.open(self.path, {"n": 0})
+        other = rufdb.open(self.path, {"n": 100})
+        thread = threading.Thread(target=other.write)
+        with db.transaction() as data:
+            data["n"] += 1
+            thread.start()
+            thread.join(0.1)
+            self.assertTrue(thread.is_alive())
+            # Its own does not.
+            db.write()
+        thread.join()
+        self.assertEqual(self.stored(), {"n": 100})
+
     @unittest.skipUnless(hasattr(signal, "pthread_kill"), "Unix signals")
     def test_signals_are_handled_while_waiting_for_a_transaction(self):
         db = rufdb.open(self.path, {"n": 0})
@@ -196,6 +210,48 @@ class DatabaseTest(unittest.TestCase):
         workers = [subprocess.Popen(command) for _ in range(4)]
         self.assertEqual([worker.wait() for worker in workers], [0] * 4)
         self.assertEqual(self.stored(), {"n": 100})
+
+    @unittest.skipUnless(hasattr(os, "fork"), "Unix processes")
+    def test_a_forked_process_does_not_keep_the_lock(self):
+        db = rufdb.open(self.path, {"n": 0})
+        reader, writer = os.pipe()
+        with db.transaction() as data:
+            data["n"] += 1
+            child = os.fork()
+            if child == 0:
+                # It has what the parent had open, for as long as it runs.
+                os.close(writer)
+                os.read(reader, 1)
+                os._exit(0)
+        done = threading.Thread(target=rufdb.open(self.path, {}).write)
+        done.start()
+        done.join(5)
+        is_free = not done.is_alive()
+        os.close(writer)
+        os.close(reader)
+        self.assertEqual(os.waitpid(child, 0)[1], 0)
+        done.join()
+        self.assertTrue(is_free)
+        self.assertEqual(self.stored(), {"n": 1})
+
+    @unittest.skipUnless(hasattr(os, "fork"), "Unix processes")
+    def test_forked_processes_can_write_at_the_same_time(self):
+        db = rufdb.open(self.path, {"n": 0})
+        db.write()
+        children = []
+        for _ in range(4):
+            child = os.fork()
+            if child == 0:
+                try:
+                    for _ in range(50):
+                        db.update(lambda data: None)
+                    os._exit(0)
+                finally:
+                    os._exit(1)
+            children.append(child)
+        for child in children:
+            self.assertEqual(os.waitpid(child, 0)[1], 0)
+        self.assertEqual(os.listdir(self.path.parent), ["db.json"])
 
 
 if __name__ == "__main__":

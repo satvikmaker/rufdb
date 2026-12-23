@@ -1,0 +1,14 @@
+---
+interface Props {
+  type: string
+  /** Languages have their own words for it: "Raises", "Errors". */
+  kind?: string
+}
+const { type, kind = 'Throws' } = Astro.props
+---
+
+<div class="entry throws">
+  <span class="kind">{kind}</span>
+  <dt><code class="type">{type}</code></dt>
+  <dd><slot /></dd>
+</div>

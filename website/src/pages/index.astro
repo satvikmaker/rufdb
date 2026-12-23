@@ -2,15 +2,19 @@
 import { Code, TabItem, Tabs } from '@astrojs/starlight/components'
 import StarlightPage from '@astrojs/starlight/components/StarlightPage.astro'
 
+import Matrix from '../components/Matrix.astro'
 import OneFile from '../components/OneFile.astro'
 import Results from '../components/Results.astro'
+import Speed from '../components/Speed.astro'
+import comparison from '../data/comparison.json'
 
 const url = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${path}`
 const repository = 'https://github.com/satvikmaker/rufdb'
 
-const javascript = `import { JSONFilePreset } from 'rufdb'
+const javascript = `import { JSONFile, RufDB } from 'rufdb'
 
-const db = await JSONFilePreset('db.json', { posts: [] })
+const db = new RufDB(new JSONFile('db.json'), { posts: [] })
+await db.read()
 
 await db.update(({ posts }) => posts.push({ title: 'Hello', views: 0 }))
 
@@ -61,27 +65,46 @@ const languages = [
   { label: 'C', install: 'cargo rustc --release --lib --features ffi --crate-type cdylib', code: c, lang: 'c', href: 'docs/reference/c/' }
 ]
 
-const promises = [
-  {
-    title: 'A write lands whole or not at all',
-    body: 'New contents go to a private file that then takes the place of the old one. Kill the program at any point and the file is still valid JSON.',
-    href: 'docs/guides/safe-writes/'
-  },
-  {
-    title: 'Two programs can share a file',
-    body: 'A transaction reads, changes and writes as one step. A web server, a cron job and a shell script can all edit db.json without losing each other’s changes.',
-    href: 'docs/guides/transactions/'
-  },
-  {
-    title: 'The file stays yours',
-    body: 'It is indented JSON. Open it in an editor, diff it in git, read it with jq, load it with any language. Its permissions stay the way you set them.',
-    href: 'docs/guides/several-languages/'
-  },
-  {
-    title: 'There is nothing to learn or run',
-    body: 'No server, no schema, no query language. Your data is an ordinary object, list or struct, and you change it like one.',
-    href: 'docs/quick-start/'
-  }
+// What is in the file when a program is killed while it writes.
+const half = `{
+  "posts": [
+    { "title": "Hello", "views": 41 },
+    { "title": "Popu`
+const whole = `{
+  "posts": [
+    { "title": "Hello", "views": 41 },
+    { "title": "Popular", "views": 900 }
+  ]
+}`
+
+const change = `await db.update(({ posts }) => posts[4211].views++)`
+const line = `[{"op":"replace","path":"/posts/4211/views","value":8}]`
+
+const difference = `   "posts": [
+     {
+       "title": "Hello",
+-      "views": 41
++      "views": 42
+     }`
+
+const counts = ['rufdb', 'lowdb 7', 'lowdb 8'].map(name => ({
+  name,
+  count: comparison.results.find(result => result.what === 'count' && result.name === name)!.count
+}))
+
+const uses = [
+  { title: 'Settings and state', body: 'For command-line tools and desktop apps. People can open the file and fix it.', href: 'docs/guides/recipes/#settings' },
+  { title: 'Small servers and bots', body: 'All processes on one machine share one file. There is no database to run.', href: 'docs/guides/recipes/#a-small-http-api' },
+  { title: 'Queues, caches and logs', body: 'What a script has to remember from one run to the next.', href: 'docs/guides/recipes/#a-job-queue' },
+  { title: 'Prototypes', body: 'The shape of the data can change every day, and nothing has to be migrated.', href: 'docs/quick-start/' },
+  { title: 'Test fixtures and mock APIs', body: 'Data that is reviewed in a pull request like the code around it.', href: 'docs/guides/testing/' },
+  { title: 'Data that several languages share', body: 'A Node.js server writes it, a Python script reports on it, a shell script fixes it.', href: 'docs/guides/several-languages/' }
+]
+
+const next = [
+  { title: 'Quick start', body: 'Install it, open a file, change it.', href: 'docs/quick-start/' },
+  { title: 'Recipes', body: 'Complete programs to copy.', href: 'docs/guides/recipes/' },
+  { title: 'API reference', body: 'Every function in every language.', href: 'docs/reference/' }
 ]
 ---
 
@@ -89,7 +112,7 @@ const promises = [
   frontmatter={{
     title: 'A JSON file you can trust with your data',
     description:
-      'rufdb is a small JSON database in a file you can read. Atomic writes and transactions, from JavaScript, Python, Rust, C and the shell. It has the API of lowdb 7.',
+      'rufdb is a small, fast JSON database in a file you can read. Updates in microseconds, atomic writes and transactions, from JavaScript, Python, Rust, C and the shell.',
     template: 'splash',
     hero: { title: 'A JSON file you can trust with your data', actions: [] },
     head: [{ tag: 'title', content: 'rufdb: a JSON file you can trust with your data' }]
@@ -98,10 +121,10 @@ const promises = [
   <div class="home not-content">
     <section class="opening">
       <div>
-        <h1>A JSON file you can trust with your data</h1>
+        <h1 id="_top">A JSON file you can trust with your data</h1>
         <p class="lede">
-          rufdb keeps your app’s data in a plain <code>db.json</code>. Writes are atomic, several
-          programs can change the file at once, and the API is the one you know from lowdb 7.
+          rufdb keeps your app’s data in a plain <code>db.json</code>. An update takes
+          microseconds, a crash never leaves half a file, and several programs can change it at once.
         </p>
         <p class="actions">
           <a class="primary" href={url('docs/quick-start/')}>Get started</a>
@@ -119,8 +142,10 @@ const promises = [
         {
           languages.map(({ label, install, code, lang, href }) => (
             <TabItem label={label}>
-              <Code code={install} lang="sh" frame="none" />
-              <Code code={code} lang={lang} frame="none" />
+              <div class="stack">
+                <Code code={install} lang="sh" frame="none" />
+                <Code code={code} lang={lang} frame="none" />
+              </div>
               <p class="more"><a href={url(href)}>{label} reference</a></p>
             </TabItem>
           ))
@@ -128,11 +153,120 @@ const promises = [
       </Tabs>
     </section>
 
+    <section class="feature">
+      <div>
+        <h2>A crash never leaves half a file</h2>
+        <p>
+          <code>writeFile</code> empties the file, and then fills it. A program that is killed in
+          between takes your data with it. rufdb writes a new file, and swaps it in when it is whole.
+        </p>
+        <p><a href={url('docs/guides/safe-writes/')}>What happens when you write</a></p>
+      </div>
+      <div class="pair">
+        <figure>
+          <figcaption>Killed during <code>writeFile</code></figcaption>
+          <Code code={half} lang="json" frame="none" />
+        </figure>
+        <figure>
+          <figcaption>Killed during a rufdb write</figcaption>
+          <Code code={whole} lang="json" frame="none" />
+        </figure>
+      </div>
+    </section>
+
+    <section class="feature">
+      <div>
+        <h2>Small changes stay small</h2>
+        <p>
+          In JavaScript, an update writes only what changed. That takes about four microseconds,
+          with a hundred records or a hundred thousand. <code>db.json</code> stays a plain JSON
+          file, and has the change about a second later.
+        </p>
+        <p><a href={url('docs/guides/safe-writes/#how-a-small-change-is-written')}>How a small change is written</a></p>
+      </div>
+      <div class="stack">
+        <figure>
+          <figcaption>You write</figcaption>
+          <Code code={change} lang="js" frame="none" wrap />
+        </figure>
+        <figure>
+          <figcaption>rufdb writes, and not the other 9,999 records</figcaption>
+          <Code code={line} lang="json" frame="none" wrap />
+        </figure>
+      </div>
+    </section>
+
+    <section class="feature">
+      <div>
+        <h2>Several programs, one file</h2>
+        <p>
+          A transaction reads, changes and writes as one step, and the others wait. A web server, a
+          cron job and a shell script can all edit <code>db.json</code>, and nobody’s change is lost.
+        </p>
+        <p><a href={url('docs/guides/transactions/')}>How transactions work</a></p>
+      </div>
+      <figure>
+        <figcaption>8 programs add 1 to the same number, 100 times each. It should be 800.</figcaption>
+        <dl class="counts">
+          {
+            counts.map(({ name, count }) => (
+              <div class:list={{ ours: name === 'rufdb' }}>
+                <dt>{name}</dt>
+                <dd>{count}</dd>
+              </div>
+            ))
+          }
+        </dl>
+        <p class="note">lowdb is made for one program at a time.</p>
+      </figure>
+    </section>
+
+    <section class="feature">
+      <div>
+        <h2>The file stays yours</h2>
+        <p>
+          It is indented JSON. Open it in an editor, review it in a pull request, read it
+          with <code>jq</code>, load it with any language. If you stop using rufdb, there is nothing
+          to export.
+        </p>
+        <p><a href={url('docs/features/')}>All features</a></p>
+      </div>
+      <figure>
+        <figcaption>git diff db.json</figcaption>
+        <Code code={difference} lang="diff" frame="none" />
+      </figure>
+    </section>
+
     <section>
-      <h2>What you can count on</h2>
-      <dl class="promises">
+      <h2>Fast where it counts</h2>
+      <p>
+        rufdb 3 next to lowdb 7, which has the same API, and lowdb 8, a new design that keeps a log
+        and not a JSON file. Shorter is better.
+      </p>
+      <div class="results">
+        <Speed />
+        <details>
+          <summary>All results as a table</summary>
+          <Results />
+        </details>
+        <p><a href={url('docs/project/comparison/')}>How this was measured, and how to run it yourself</a></p>
+      </div>
+    </section>
+
+    <section>
+      <h2>Which one is right for you?</h2>
+      <p>
+        rufdb holds all of the data in memory. If you have more than some tens of megabytes, or need
+        queries with an index, use SQLite. <a href={url('docs/when-to-use-it/')}>More on choosing</a>
+      </p>
+      <div class="block"><Matrix /></div>
+    </section>
+
+    <section>
+      <h2>What it is good for</h2>
+      <dl class="list">
         {
-          promises.map(({ title, body, href }) => (
+          uses.map(({ title, body, href }) => (
             <div>
               <dt><a href={url(href)}>{title}</a></dt>
               <dd>{body}</dd>
@@ -142,32 +276,32 @@ const promises = [
       </dl>
     </section>
 
-    <section>
-      <h2>Coming from lowdb</h2>
-      <p>
-        lowdb 8 is a new design: it keeps an append-only log in a <code>.jsonl</code> file that one
-        process may open, and no longer has adapters, presets or an async API. If you want to keep
-        your <code>db.json</code> and your code, change the import. rufdb passes lowdb 7’s own tests.
-      </p>
+    <section class="feature">
+      <div>
+        <h2>Coming from lowdb</h2>
+        <p>
+          Code written for lowdb 7 runs on rufdb: change the import, and keep your code and your
+          file. rufdb passes lowdb 7’s own tests. When you are ready, move on to
+          the fast updates of <code>RufDB</code>.
+        </p>
+        <p><a href={url('docs/from-lowdb/')}>How to move</a></p>
+      </div>
       <Code
         lang="diff"
         frame="none"
         code={`- import { JSONFilePreset } from 'lowdb/node'\n+ import { JSONFilePreset } from 'rufdb/node'`}
       />
-      <div class="results">
-        <Results />
-        <p><a href={url('docs/project/comparison/')}>How this was measured, and where lowdb 8 is the better choice</a></p>
-      </div>
     </section>
 
-    <section>
-      <h2>When to use something else</h2>
-      <p>
-        rufdb holds all of the data in memory and writes the whole file every time. That is right
-        for settings, small apps, command-line tools, prototypes and test fixtures, up to a few
-        megabytes. If you have more data than that, or need queries or many writes per second, use
-        SQLite. <a href={url('docs/when-to-use-it/')}>More on choosing</a>
-      </p>
+    <section class="next">
+      {
+        next.map(({ title, body, href }) => (
+          <a href={url(href)}>
+            <strong>{title}</strong>
+            <span>{body}</span>
+          </a>
+        ))
+      }
     </section>
   </div>
 </StarlightPage>
@@ -234,34 +368,143 @@ const promises = [
     font-weight: 650;
     text-decoration: none;
   }
-  .promises {
+  .feature {
     display: grid;
-    gap: 2rem 3rem;
-    margin: 1.2rem 0 0;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1.5rem 4rem;
+    align-items: center;
   }
-  @media (min-width: 44rem) {
-    .promises {
-      grid-template-columns: 1fr 1fr;
+  @media (min-width: 58rem) {
+    .feature {
+      grid-template-columns: minmax(0, 0.85fr) minmax(0, 1fr);
     }
   }
-  dt a {
-    font-size: 1.08rem;
+  .feature p {
+    margin-bottom: 0.8rem;
+  }
+  .pair,
+  .stack {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 1rem;
+  }
+  figure {
+    margin: 0;
+  }
+  figcaption {
+    margin-bottom: 0.5rem;
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+  .counts {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    margin: 0;
+    border-block: 1px solid var(--line);
+  }
+  .counts > div {
+    padding: 1rem 0;
+  }
+  .counts dt {
+    font-size: 0.9rem;
+  }
+  .counts dd {
+    margin: 0.2rem 0 0;
+    font-size: clamp(2rem, 5vw, 2.8rem);
+    font-weight: 700;
+    line-height: 1.1;
+    letter-spacing: -0.03em;
+  }
+  .counts .ours > * {
+    color: var(--sl-color-white);
+  }
+  .counts .ours dt {
+    font-weight: 650;
+  }
+  .counts .ours dd {
+    color: var(--sl-color-text-accent);
+  }
+  .feature .note {
+    margin: 0.6rem 0 0;
+    font-size: 0.88rem;
+    color: var(--muted);
+  }
+  .block {
+    margin-top: 1.6rem;
+  }
+  .list {
+    display: grid;
+    gap: 1.6rem 3rem;
+    margin: 1.4rem 0 0;
+  }
+  @media (min-width: 44rem) {
+    .list {
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+    }
+  }
+  @media (min-width: 62rem) {
+    .list {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  .list a {
+    font-size: 1.05rem;
     font-weight: 650;
     color: var(--sl-color-white);
     text-decoration-color: var(--sl-color-accent);
     text-underline-offset: 0.25em;
   }
-  dd {
-    margin: 0.35rem 0 0;
+  .list dd {
+    margin: 0.3rem 0 0;
+  }
+  .next {
+    display: grid;
+    border-block: 1px solid var(--line);
+  }
+  .next a {
+    display: grid;
+    gap: 0.2rem;
+    padding: 1.4rem 0;
+    color: inherit;
+    text-decoration: none;
+  }
+  .next a + a {
+    border-block-start: 1px solid var(--line);
+  }
+  @media (min-width: 44rem) {
+    .next {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+    .next a + a {
+      border-block-start: 0;
+      border-inline-start: 1px solid var(--line);
+      padding-inline-start: 1.6rem;
+    }
+  }
+  .next strong {
+    font-size: 1.15rem;
+    color: var(--sl-color-white);
+  }
+  .next a:hover strong {
+    color: var(--sl-color-text-accent);
   }
   .results {
     margin-top: 2rem;
     font-size: 0.95rem;
   }
-  .results :global(p) {
-    margin-top: 0.8rem;
+  .results > p,
+  .results details :global(p) {
+    margin-top: 1rem;
     font-size: 0.9rem;
     color: var(--muted);
+  }
+  details {
+    margin-top: 2rem;
+  }
+  summary {
+    margin-bottom: 0.6rem;
+    color: var(--sl-color-text-accent);
+    cursor: pointer;
   }
   .results :global(table) {
     width: 100%;

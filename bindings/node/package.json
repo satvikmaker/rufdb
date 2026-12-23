@@ -1,7 +1,7 @@
 {
   "name": "rufdb",
-  "version": "2.0.0",
-  "description": "The lowdb 7 API on a Rust engine: a small, typed JSON database in a file you can read. Atomic writes, transactions across processes.",
+  "version": "3.0.0",
+  "description": "A small, fast JSON database in a file you can read. Updates in microseconds, atomic writes, transactions across processes. Runs code written for lowdb 7.",
   "keywords": [
     "lowdb",
     "json",
@@ -37,6 +37,7 @@
   "files": [
     "index.js",
     "index.d.ts",
+    "changes.js",
     "native.cjs",
     "*.node"
   ],

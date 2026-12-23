@@ -1,22 +1,25 @@
 ---
+import { columns, summarize } from '../../../bench/summary.js'
 import comparison from '../data/comparison.json'
 
+const { versions, machine, rounds } = comparison
 const day = new Date(comparison.date).toLocaleDateString('en-GB', { dateStyle: 'long', timeZone: 'UTC' })
+const versionOf = (name: string) => versions[name as keyof typeof versions]
 ---
 
 <table>
   <thead>
     <tr>
       <th></th>
-      {comparison.databases.map(name => <th scope="col">{name}</th>)}
+      {columns.map(name => <th scope="col">{name === 'rufdb' ? `rufdb ${versionOf(name).split('.')[0]}` : name}</th>)}
     </tr>
   </thead>
   <tbody>
     {
-      comparison.rows.map(({ label, values }) => (
+      summarize(comparison).map(({ label, cells }) => (
         <tr>
           <th scope="row">{label}</th>
-          {values.map(value => <td>{value}</td>)}
+          {cells.map(({ text, isBest }) => <td>{isBest ? <strong>{text}</strong> : text}</td>)}
         </tr>
       ))
     }
@@ -24,7 +27,7 @@ const day = new Date(comparison.date).toLocaleDateString('en-GB', { dateStyle: '
 </table>
 
 <p>
-  Measured on {day} on a GitHub Actions runner ({comparison.environment}), with lowdb 7.0.1 and 8.0.3.
+  Measured on {day} in a container on {machine}, with Node.js {versions.node}, rufdb {versions.rufdb}, lowdb {versions['lowdb 7']} and {versions['lowdb 8']}. Every number is the median of {rounds} rounds.
 </p>
 
 <style>

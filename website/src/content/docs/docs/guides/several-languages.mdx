@@ -6,10 +6,10 @@ description: Share one file between JavaScript, Python, Rust, C and the shell.
 The file is plain JSON, so any program can read it. The rufdb packages can also change it at the same time, because their [transactions](/rufdb/docs/guides/transactions/) use the same lock.
 
 ```js title="server.js"
-import { JSONFilePreset } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb'
 
-const db = await JSONFilePreset('db.json', { visits: 0 })
-await db.transaction(data => data.visits++)
+const db = new RufDB(new JSONFile('db.json'), { visits: 0 })
+await db.update(data => data.visits++)
 ```
 
 ```python title="report.py"
@@ -26,7 +26,15 @@ with db.transaction() as data:
 rufdb db.json set version '"2.0"'
 ```
 
-`write()` and `update()` do not use the lock. A program that is not the only one to change the file should use `transaction()` for every change.
+In JavaScript, `update()` is a transaction too. In Python and Rust, `update()` and `write()` store what your program has in memory, over whatever is there. A program that is not the only one to change the file should use `transaction()` for every change.
+
+## Programs that do not use rufdb
+
+They can read `db.json` at any time and always find a whole, valid file. But a JavaScript program's last changes can take about a second to get there: until then they are in [a file beside it](/rufdb/docs/guides/safe-writes/#the-files-beside-yours), where rufdb finds them, in every language. To read them with another tool, let the command line do it:
+
+```sh
+rufdb db.json get | jq .visits
+```
 
 ## What to watch for
 

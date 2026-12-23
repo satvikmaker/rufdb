@@ -1,0 +1,31 @@
+---
+interface Props {
+  name: string
+  type?: string
+  /** What it is when it is left out. Without this, it has to be given. */
+  default?: string
+  /** For what can be left out and has no value then. */
+  optional?: boolean
+  /** Instead of "Parameters", such as "Options". */
+  kind?: string
+}
+const { name, type, default: value, optional = false, kind = 'Parameters' } = Astro.props
+---
+
+<div class="entry param">
+  <span class="kind">{kind}</span>
+  <dt>
+    <code class="name">{name}</code>
+    {type && <code class="type">{type}</code>}
+    {
+      value !== undefined ? (
+        <small>
+          default <code>{value}</code>
+        </small>
+      ) : (
+        <small class:list={{ required: !optional }}>{optional ? 'optional' : 'required'}</small>
+      )
+    }
+  </dt>
+  <dd><slot /></dd>
+</div>

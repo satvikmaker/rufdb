@@ -12,7 +12,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/satvikmaker/rufdb/ci.yml?branch=main&label=CI)](https://github.com/satvikmaker/rufdb/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 
-[Documentation](https://satvikmaker.github.io/rufdb/docs/) · [Quick start](https://satvikmaker.github.io/rufdb/docs/quick-start/) · [Coming from lowdb](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) · [Comparison](#how-it-compares) · [Roadmap](ROADMAP.md)
+[Documentation](https://satvikmaker.github.io/rufdb/docs/) · [Quick start](https://satvikmaker.github.io/rufdb/docs/quick-start/) · [Recipes](https://satvikmaker.github.io/rufdb/docs/guides/recipes/) · [API reference](https://satvikmaker.github.io/rufdb/docs/reference/) · [Coming from lowdb](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) · [Comparison](#how-it-compares)
 
 </div>
 
@@ -20,16 +20,19 @@
 
 rufdb keeps your app's data in a plain `db.json`. You change it as an ordinary object, and it is written back safely: a crash never leaves half a file, and several programs can change it at once without losing each other's work.
 
-It is written in Rust, with packages for **JavaScript**, **Python** and **Rust**, a **C** library and a **command-line** tool. In JavaScript it has the API of [lowdb](https://github.com/typicode/lowdb) 7, and passes lowdb 7's own tests.
+It is fast, too. In JavaScript, an update takes a few **microseconds**, in a file with a hundred records or a hundred thousand, because only what changed is written.
+
+rufdb is written in Rust, with packages for **JavaScript**, **Python** and **Rust**, a **C** library and a **command-line** tool. Code written for [lowdb](https://github.com/typicode/lowdb) 7 runs on it unchanged.
 
 ## Quick look
 
 **JavaScript**: `npm install rufdb`
 
 ```js
-import { JSONFilePreset } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb'
 
-const db = await JSONFilePreset('db.json', { posts: [] })
+const db = new RufDB(new JSONFile('db.json'), { posts: [] })
+await db.read()
 
 await db.update(({ posts }) => posts.push({ title: 'Hello', views: 0 }))
 
@@ -82,6 +85,7 @@ $ rufdb db.json get posts.0.title
 ## Why rufdb
 
 - **A write lands whole or not at all.** New contents go to a private file that then replaces the old one in a single step. Kill the program at any point, and `db.json` is still valid. With `durable`, it also survives a power cut.
+- **Small changes are cheap.** In JavaScript, `update` adds a line to a journal beside the file, and a thread in the background puts it into `db.json` within about a second. rufdb reads both, in every language, so nobody sees old data.
 - **Several programs can share a file.** A transaction reads, changes and writes as one step, and others wait for it. That holds between threads, processes and languages: a Node.js server, a Python script and a shell command can all edit one file.
 - **The file stays yours.** It is indented JSON. Open it in an editor, commit it, read it with `jq`. rufdb keeps the permissions you gave it.
 - **There is nothing to run or learn.** No server, no schema, no query language. Your data is an object, a dict or a struct.
@@ -89,11 +93,11 @@ $ rufdb db.json get posts.0.title
 ### Transactions
 
 ```js
-import { JSONFilePreset } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb'
 
-const db = await JSONFilePreset('stock.json', { left: 10 })
+const db = new RufDB(new JSONFile('stock.json'), { left: 10 })
 
-await db.transaction(data => {
+await db.update(data => {
   if (data.left === 0) throw new Error('sold out') // nothing is written
   data.left--
 })
@@ -110,27 +114,34 @@ with db.transaction() as data:
     data["left"] -= 1
 ```
 
-The data in a transaction is what is in the file at that moment, not what your program loaded earlier. More in the [guide](https://satvikmaker.github.io/rufdb/docs/guides/transactions/).
+In JavaScript, every update is a transaction. The data in it is what is in the file at that moment, not what your program loaded earlier. More in the [guide](https://satvikmaker.github.io/rufdb/docs/guides/transactions/).
+
+The [recipes](https://satvikmaker.github.io/rufdb/docs/guides/recipes/) have complete programs for records with IDs, settings, a job queue, an HTTP API and more.
 
 ## How it compares
 
-Measured on **22 December 2026** on a GitHub Actions runner (Node 24.24.0, Linux x64, 4 × AMD EPYC 9V45 96-Core Processor), with lowdb 7.0.1 and 8.0.3:
-
-| | rufdb 2.0 | lowdb 7 | lowdb 8 |
+| | rufdb 3 | lowdb 7 | lowdb 8 |
 |---|---|---|---|
-| 8 processes add 1 to a number, 100 times each | **800 of 800** | 756 of 800 | 406 of 800 |
-| Additions that reported success | **800** | 773 | 407 |
-| Permissions of a 0600 file after an update | **0600** | 0644 | **0600** |
-| One update among 100 records | 0.26 ms | 0.26 ms | **0.0087 ms** |
-| One update among 10,000 records | 4.5 ms | 4.7 ms | **0.0083 ms** |
+| Change one of 100 records | **3.6 µs** | 320 µs | 4.1 µs |
+| Change one of 10,000 records | **4.1 µs** | 8.3 ms | 4.5 µs |
+| Change one of 100,000 records | 4.7 µs | 78 ms | **4.6 µs** |
+| Add one to 10,000 records | **4.7 µs** | 8.2 ms | 5.1 µs |
+| Change all of 10,000 records | **6.1 ms** | 8.1 ms | 13 ms |
+| Look through 10,000 records | **39 µs** | 40 µs | 1.6 ms |
+| Open a file with 10,000 records | 9.6 ms | 9.4 ms | **6.3 ms** |
+| A program that opens a small file, changes it and ends | 48 ms | 51 ms | **46 ms** |
+| 8 programs add 1 to a number, 100 times each | **800 of 800** | 765 of 800 | 600 of 800 |
+| How long that took | 120 ms | 4.0 s | 120 ms |
 
-**lowdb 7** is where the API comes from. It is a fine library for one process, and rufdb reads and writes the same files.
+Measured on **23 December 2026** in a container on Linux 6.18.60-instabox x64, 4 × AMD EPYC, with Node.js 24.24.0, lowdb 7.0.1 and 8.0.3. Every number is the median of nine rounds.
 
-**lowdb 8** is a new design: a `.jsonl` log that every update adds a line to, for one process at a time. It is by far the fastest at updates. When another process has changed the file it reports an error and stops, which is what the first two rows show. It has no adapters, presets or async API. If one process owns your data and changes it often, use it.
+**lowdb 7** is where the API comes from. It is a fine library for one process and a small file. It writes all of the file for every change, so the time grows with the file.
 
-**SQLite** is what to use for more than a few megabytes, many writes per second, or queries that need an index. rufdb holds all of the data in memory and writes the whole file every time.
+**lowdb 8** is a new design: a `.jsonl` log that every update adds a line to. rufdb 3 learned that from it, and keeps the changes beside the file, so that `db.json` stays plain JSON. lowdb 8 opens a large file faster. It is for one process at a time: when another one has changed the file, it reports an error and stops.
 
-The [comparison page](https://satvikmaker.github.io/rufdb/docs/project/comparison/) says how this was measured and how to repeat it.
+**SQLite** is what to use for more than some tens of megabytes, or for queries that need an index. rufdb holds all of the data in memory.
+
+Python and Rust still write the whole file for every change. The [comparison page](https://satvikmaker.github.io/rufdb/docs/project/comparison/) has the rest of the numbers, how they were measured, and how to repeat that.
 
 ## Coming from lowdb
 
@@ -141,7 +152,7 @@ Change the import. Your code and your `db.json` stay as they are.
 + import { JSONFilePreset } from 'rufdb/node'
 ```
 
-The [guide](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) lists the few differences.
+`Low`, `LowSync` and the presets work like lowdb 7's, and pass its own tests. They also write the whole file for every change, like lowdb 7. When you are ready, move to `RufDB` for the fast updates. The [guide](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) shows how, and lists the few differences.
 
 ## Packages
 

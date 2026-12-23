@@ -1,7 +1,7 @@
-//! `Low`, `LowSync`, `open` and the adapters that are not files.
+//! `RufDB`, `RufDBSync`, `open` and the adapters that are not files.
 
 use rufdb::adapters::{JsonFileSync, Memory, MemorySync, StorageBackend, WebStorage};
-use rufdb::{Adapter, Error, Low, LowSync, SyncAdapter};
+use rufdb::{Adapter, Error, RufDB, RufDBSync, SyncAdapter};
 use serde::{Deserialize, Serialize};
 use tempfile::tempdir;
 
@@ -39,7 +39,7 @@ async fn open_async_reads_what_was_written() {
 
 #[test]
 fn read_drops_changes_that_were_not_written() {
-    let mut db = LowSync::new(MemorySync::new(), 1);
+    let mut db = RufDBSync::new(MemorySync::new(), 1);
     db.data = 2;
     db.read().unwrap();
     assert_eq!(db.data, 2, "nothing stored yet, so nothing to load");
@@ -55,7 +55,7 @@ fn read_drops_changes_that_were_not_written() {
 fn falsy_data_is_stored_like_any_other() {
     let dir = tempdir().unwrap();
     let path = dir.path().join("db.json");
-    LowSync::new(JsonFileSync::new(&path), 0).write().unwrap();
+    RufDBSync::new(JsonFileSync::new(&path), 0).write().unwrap();
     assert_eq!(rufdb::open(&path, 7).unwrap().data, 0);
 }
 
@@ -77,7 +77,7 @@ fn a_transaction_starts_from_what_is_stored_and_returns_a_value() {
 
 #[test]
 fn a_failed_transaction_changes_nothing() {
-    let mut db = LowSync::new(MemorySync::new(), vec![1]);
+    let mut db = RufDBSync::new(MemorySync::new(), vec![1]);
     for stored in [None, Some(vec![1])] {
         let result: Result<(), Error> = db.transaction(|v| {
             v.push(2);
@@ -118,7 +118,7 @@ fn increment(n: &mut i32) -> Result<i32, Error> {
 
 #[test]
 fn when_storing_fails_update_keeps_the_change_and_transaction_does_not() {
-    let mut db = LowSync::new(Full, 0);
+    let mut db = RufDBSync::new(Full, 0);
     db.transaction(increment).unwrap_err();
     assert_eq!(db.data, 0);
     db.update(|n| *n += 1).unwrap_err();
@@ -127,7 +127,7 @@ fn when_storing_fails_update_keeps_the_change_and_transaction_does_not() {
 
 #[tokio::test]
 async fn the_async_database_behaves_the_same() {
-    let mut db = Low::new(Memory::new(), 1);
+    let mut db = RufDB::new(Memory::new(), 1);
     db.read().await.unwrap();
     db.update(|n| *n += 1).await.unwrap();
     db.data = 99;
@@ -140,7 +140,7 @@ async fn the_async_database_behaves_the_same() {
     assert_eq!(db.data, 3);
     assert_eq!(db.adapter.read().await.unwrap(), Some(3));
 
-    let mut full = Low::new(Full, 0);
+    let mut full = RufDB::new(Full, 0);
     full.transaction(increment).await.unwrap_err();
     assert_eq!(full.data, 0);
     full.update(|n| *n += 1).await.unwrap_err();
@@ -150,7 +150,7 @@ async fn the_async_database_behaves_the_same() {
 /// So that a type of yours with a database in it can derive `Debug`.
 #[test]
 fn databases_can_be_printed() {
-    let db = LowSync::new(JsonFileSync::new("db.json"), vec![1]);
+    let db = RufDBSync::new(JsonFileSync::new("db.json"), vec![1]);
     let text = format!("{db:?}");
     assert!(text.contains("db.json") && text.contains("[1]"), "{text}");
 }
@@ -169,7 +169,7 @@ impl StorageBackend for FullStorage {
 
 #[test]
 fn a_write_that_the_storage_refuses_is_an_error() {
-    let mut db = LowSync::new(WebStorage::new("key", FullStorage), 1);
+    let mut db = RufDBSync::new(WebStorage::new("key", FullStorage), 1);
     db.read().unwrap();
     assert_eq!(db.write().unwrap_err().to_string(), "QuotaExceededError");
 }
@@ -203,7 +203,7 @@ fn an_adapter_can_be_chosen_at_run_time() {
         Box::new(JsonFileSync::new(dir.path().join("db.json"))),
     ];
     for adapter in adapters {
-        let mut db = LowSync::new(adapter, 0);
+        let mut db = RufDBSync::new(adapter, 0);
         db.transaction(increment).unwrap();
         assert_eq!(db.adapter.read().unwrap(), Some(1));
     }

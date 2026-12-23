@@ -24,7 +24,7 @@ impl LockGuard {
     }
 }
 
-/// Loads and stores the data of a [`LowSync`](crate::LowSync).
+/// Loads and stores the data of a [`RufDBSync`](crate::RufDBSync).
 ///
 /// Implement it to keep a database anywhere you like. See
 /// [`DataFileSync`](crate::adapters::DataFileSync) first if all you need is
@@ -36,7 +36,7 @@ pub trait SyncAdapter<T> {
     /// Store the data, replacing what was there.
     fn write(&self, data: &T) -> Result<(), Error>;
 
-    /// Keep other writers' [transactions](crate::LowSync::transaction) out
+    /// Keep other writers' [transactions](crate::RufDBSync::transaction) out
     /// until the guard is dropped.
     ///
     /// The default locks nothing, which is right for storage nobody else can
@@ -60,7 +60,7 @@ impl<T, A: SyncAdapter<T> + ?Sized> SyncAdapter<T> for Box<A> {
     }
 }
 
-/// Loads and stores the data of a [`Low`](crate::Low).
+/// Loads and stores the data of a [`RufDB`](crate::RufDB).
 ///
 /// The async counterpart of [`SyncAdapter`]. Implement the methods as plain
 /// `async fn`s.
@@ -71,7 +71,7 @@ pub trait Adapter<T> {
     /// Store the data, replacing what was there.
     fn write(&self, data: &T) -> impl Future<Output = Result<(), Error>> + Send;
 
-    /// Keep other writers' [transactions](crate::Low::transaction) out until
+    /// Keep other writers' [transactions](crate::RufDB::transaction) out until
     /// the guard is dropped. The default locks nothing.
     fn lock(&self) -> impl Future<Output = Result<LockGuard, Error>> + Send {
         std::future::ready(Ok(LockGuard::new(())))

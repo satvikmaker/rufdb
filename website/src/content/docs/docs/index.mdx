@@ -1,33 +1,97 @@
 ---
 title: Introduction
-description: What rufdb is, how it works, and where to start.
+description: What rufdb is, what it saves you from, and where to start.
 ---
 
-rufdb is a small database that keeps your app's data in one JSON file.
+import { CardGrid, LinkCard, TabItem, Tabs } from '@astrojs/starlight/components'
 
-You open the file, and get its contents as an ordinary object, dict or struct. You change that with the language you are writing in, and rufdb writes it back:
+rufdb is a small database that keeps your app's data in one JSON file. You open the file, and get what is in it as an ordinary object, dict or struct. You change that in the language you are writing in, and rufdb stores it.
 
-```json title="db.json"
-{
-  "posts": [
-    {
-      "title": "Hello",
-      "views": 1
-    }
-  ]
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('db.json'), { posts: [] })
+await db.read()
+
+await db.update(({ posts }) => posts.push({ title: 'Hello', views: 1 }))
+
+const popular = db.data.posts.filter(post => post.views > 100)
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+import rufdb
+
+db = rufdb.open("db.json", {"posts": []})
+
+db.data["posts"].append({"title": "Hello", "views": 1})
+db.write()
+
+popular = [post for post in db.data["posts"] if post["views"] > 100]
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Post {
+    title: String,
+    views: u32,
+}
+
+fn main() -> Result<(), rufdb::Error> {
+    let mut db = rufdb::open("db.json", Vec::<Post>::new())?;
+
+    db.update(|posts| posts.push(Post { title: "Hello".into(), views: 1 }))?;
+
+    let popular = db.data.iter().filter(|post| post.views > 100).count();
+    Ok(())
 }
 ```
 
-That is what JSON files are used for already, usually with `JSON.parse` and `writeFile`. rufdb does the same thing without the ways it goes wrong:
+</TabItem>
+<TabItem label="Shell">
 
-- **A crash in the middle of a write** leaves half a file. rufdb writes to another file and swaps it in, so there is always a whole one.
-- **Two programs writing at once** lose one of the changes. A rufdb [transaction](/rufdb/docs/guides/transactions/) reads, changes and writes as one step that no other can come in between.
-- **A power cut** can lose a file that was written correctly. With the [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts) option it cannot.
+```sh
+rufdb db.json init '{"posts": []}'
+rufdb db.json set posts.0 '{"title": "Hello", "views": 1}'
+rufdb db.json get posts.0.title
+```
 
-The part that handles the file is written in Rust. There are packages for JavaScript, Python and Rust, a C library, and a command-line tool, and they can all share one file.
+</TabItem>
+</Tabs>
+
+## What it saves you from
+
+Many programs keep their data in a JSON file already, with a line to read it and a line to write it. That works, until one of these happens:
+
+| | With `readFile` and `writeFile` | With rufdb |
+|---|---|---|
+| The program is killed while it writes | Half a file, and the data is gone | All of the old file, or all of the new one |
+| Two programs change the file at once | One of the changes is lost | One [waits for the other](/rufdb/docs/guides/transactions/) |
+| The file grows to a few megabytes | Every small change takes milliseconds | In JavaScript, [it takes microseconds](/rufdb/docs/guides/safe-writes/#how-a-small-change-is-written) |
+| The power goes | The last writes can be missing, or the file damaged | With [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts), what was written is there |
+| Something fails halfway through a change | You put it back by hand | In a transaction, nothing has happened |
+
+The file is still a JSON file. You can open it, read it, and commit it.
 
 ## Where to go
 
-- [Quick start](/rufdb/docs/quick-start/), in your language
-- [Coming from lowdb](/rufdb/docs/from-lowdb/), if you have a `db.json` already
-- [When to use it](/rufdb/docs/when-to-use-it/), and when not to
+<CardGrid>
+  <LinkCard title="Quick start" href="/rufdb/docs/quick-start/" description="Install it, open a file, change it and look things up." />
+  <LinkCard title="Features" href="/rufdb/docs/features/" description="What rufdb does for you, with an example of each." />
+  <LinkCard title="Recipes" href="/rufdb/docs/guides/recipes/" description="Records with IDs, settings, a job queue, an HTTP API, and more." />
+  <LinkCard title="API reference" href="/rufdb/docs/reference/" description="Every function: its signature, parameters, errors and examples." />
+  <LinkCard title="Coming from lowdb" href="/rufdb/docs/from-lowdb/" description="Keep your code and your db.json. Change the import." />
+  <LinkCard title="When to use it" href="/rufdb/docs/when-to-use-it/" description="And when to use SQLite, or something else." />
+</CardGrid>
+
+## How it is made
+
+The part that handles the file is written in Rust. There are packages for [JavaScript](/rufdb/docs/reference/javascript/), [Python](/rufdb/docs/reference/python/) and [Rust](/rufdb/docs/reference/rust/), a [C library](/rufdb/docs/reference/c/) and a [command-line tool](/rufdb/docs/reference/cli/), and they can all share one file. [How it works](/rufdb/docs/project/how-it-works/) explains the rest.

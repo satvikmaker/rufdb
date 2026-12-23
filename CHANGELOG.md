@@ -2,6 +2,37 @@
 
 rufdb follows [semantic versioning](https://semver.org). The crate, the npm package and the Python package share one version number.
 
+## 3.0.0
+
+The fast one. In JavaScript, an update takes a few microseconds, however large the file is.
+
+### New
+
+- **`RufDB`** and `RufDBSync`, the main classes of the JavaScript package. `update` and `transaction` store only what changed, in a journal beside `db.json`, which a thread in the background folds into it within about a second. `db.json` is a whole, plain JSON file at every moment, and rufdb finds the newest changes in every language. ([How it works](https://satvikmaker.github.io/rufdb/docs/project/how-it-works/#writing-what-changed))
+- `update` in `RufDB` is a transaction: it starts from what is in the file, and nothing changes if it fails.
+- `close()`, and `await using`, put everything into `db.json` and leave no other file behind. That also happens by itself when the program ends.
+- Rust: `RufDB` and `RufDBSync` are the names of the database types.
+
+### Faster
+
+Compared to 2.0, with 10,000 records:
+
+- An update with `RufDB` instead of `Low`: about a thousand times.
+- Durable updates in JavaScript that do not wait for each other share the wait for the disk.
+- Writing whole files from JavaScript and Python. They write compact JSON, and Rust adds the line breaks and spaces. In Python that is several times as fast.
+
+### Fixed
+
+- TypeScript: `new RufDB(new JSONFile('db.json'), { visits: 0 })` compiles without a type argument, and the data has the type of the default. So does `Low`.
+- Python: a process that is forked during a transaction no longer keeps the lock after it. Processes that are forked from one no longer use the same names for their temporary files, which made writes fail.
+
+### Changed
+
+- `Low` and `LowSync` in JavaScript extend `RufDB` and `RufDBSync`, and work as before: like lowdb 7, writing the whole file for each change. They are there for code written for lowdb. So are the presets, which return them.
+- In Rust, `Low` and `LowSync` are other names of `RufDB` and `RufDBSync`.
+- A plain write takes the lock too, so it waits for a transaction on the same file to finish. It used to go ahead. So writing to a file inside its own transaction, through another object, waits forever.
+- **Do not use 2.0 and 3.0 on the same file at the same time.** 2.0 does not know the journal: it would not see the newest changes, and what it writes would replace them.
+
 ## 2.0.0
 
 The first version on crates.io, npm and PyPI. Versions 0.1 and 0.2 existed only in this repository; everything below is compared to 0.2.

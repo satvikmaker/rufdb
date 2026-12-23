@@ -1,37 +1,62 @@
-// One interface over the three databases, using each the way its README does.
+// One interface over the databases, each used the way its README does.
 
-import { JSONFilePreset as openLowdb7 } from 'lowdb7/node'
-import { open as openLowdb8 } from 'lowdb8'
-import { JSONFilePreset as openRufdb } from 'rufdb'
+import fs from 'node:fs'
+
+import { JSONFilePreset, JSONFileSyncPreset } from 'lowdb7/node'
+import { open } from 'lowdb8'
+import { JSONFile, JSONFileSync, RufDB, RufDBSync } from 'rufdb'
+
+const writeJSON = (file, data) => fs.writeFileSync(file, JSON.stringify(data, null, 2))
+
+async function openRufdb(file, options) {
+  const db = new RufDB(new JSONFile(file, options), {})
+  await db.read()
+  return db
+}
 
 export const databases = {
   rufdb: {
     extension: 'json',
-    async open(file, data) {
-      const db = await openRufdb(file, data)
-      return { update: fn => db.update(fn), change: fn => db.transaction(fn) }
+    create: writeJSON,
+    open: file => openRufdb(file)
+  },
+  'rufdb sync': {
+    extension: 'json',
+    isSync: true,
+    create: writeJSON,
+    open(file) {
+      const db = new RufDBSync(new JSONFileSync(file), {})
+      db.read()
+      return db
     }
+  },
+  // Every update survives a power cut. The others do not offer that.
+  'rufdb durable': {
+    extension: 'json',
+    create: writeJSON,
+    open: file => openRufdb(file, { durable: true })
   },
   'lowdb 7': {
     extension: 'json',
-    async open(file, data) {
-      const db = await openLowdb7(file, data)
-      const update = fn => db.update(fn)
-      // lowdb 7 has no transactions. Reading again right before the update is
-      // the best that a program can do.
-      const change = async fn => {
-        await db.read()
-        await update(fn)
-      }
-      return { update, change }
+    create: writeJSON,
+    open: file => JSONFilePreset(file, {}),
+    // It has no transactions. To read again right before the update is the best
+    // that a program can do about other programs.
+    async updateShared(db, fn) {
+      await db.read()
+      await db.update(fn)
     }
+  },
+  'lowdb 7 sync': {
+    extension: 'json',
+    isSync: true,
+    create: writeJSON,
+    open: file => JSONFileSyncPreset(file, {})
   },
   'lowdb 8': {
     extension: 'jsonl',
-    async open(file, data) {
-      const db = openLowdb8(file, data)
-      const update = async fn => void db.update(draft => void fn(draft))
-      return { update, change: update }
-    }
+    isSync: true,
+    create: (file, data) => fs.writeFileSync(file, `${JSON.stringify(data)}\n`),
+    open: file => open(file, {})
   }
 }

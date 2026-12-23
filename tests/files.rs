@@ -16,6 +16,8 @@ fn names(directory: &Path) -> Vec<String> {
     let mut names: Vec<_> = fs::read_dir(directory)
         .unwrap()
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        // Windows keeps that one.
+        .filter(|name| cfg!(unix) || !name.ends_with(".lock"))
         .collect();
     names.sort();
     names
@@ -126,7 +128,9 @@ fn transactions_do_not_lose_each_others_updates() {
         }
     });
     assert_eq!(rufdb::open(&path, 0).unwrap().data, 200);
-    assert_eq!(names(dir.path()), [".counter.json.lock", "counter.json"]);
+    // The lock file stays, and nothing else.
+    assert!(dir.path().join(".counter.json.lock").exists());
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 }
 
 #[test]
@@ -259,7 +263,7 @@ mod unix {
             let error = file.write(&"new".into()).unwrap_err();
             assert_eq!(error.io_kind(), Some(ErrorKind::PermissionDenied));
             assert_eq!(error.path().unwrap().parent(), Some(dir.path()));
-            assert!(error.to_string().contains("failed to create "), "{error}");
+            assert!(error.to_string().contains("failed to lock "), "{error}");
 
             let new = dir.path().join("new");
             let file = TextFileSync::new(new.join("db"));
@@ -280,7 +284,7 @@ mod unix {
         let dir = tempdir().unwrap();
         let file = JsonFileSync::new(dir.path().join("db.json")).durable();
         file.write(&1).unwrap();
-        let mut db = rufdb::LowSync::new(file, 1);
+        let mut db = rufdb::RufDBSync::new(file, 1);
         with_mode(dir.path(), 0o300, || {
             let change = |n: &mut i32| {
                 *n = 2;

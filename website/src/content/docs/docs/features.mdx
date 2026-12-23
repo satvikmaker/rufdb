@@ -1,0 +1,294 @@
+---
+title: Features
+description: What rufdb does for you, one thing at a time, with an example of each.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components'
+
+## A file you can read
+
+The database is one JSON file, indented, in your project or wherever you want it. Open it in an editor. See in a pull request what changed. Copy it to make a backup. Read it with `jq`, or with a language that has never heard of rufdb.
+
+```json title="db.json"
+{
+  "theme": "dark",
+  "posts": [
+    { "title": "Hello", "views": 1 }
+  ]
+}
+```
+
+If you stop using rufdb one day, there is nothing to export.
+
+## Your data is just data
+
+There are no tables, no schema and no query language. You get objects and arrays, or dicts and lists, or your own structs, and use what your language has.
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('shop.json'), {
+  orders: [
+    { customer: 'Ada', total: 40 },
+    { customer: 'Bob', total: 15 },
+    { customer: 'Ada', total: 25 }
+  ]
+})
+await db.read()
+
+const { orders } = db.data
+console.log(orders.filter(order => order.customer === 'Ada').length) // 2
+console.log(orders.reduce((sum, order) => sum + order.total, 0)) // 80
+console.log(Object.keys(Object.groupBy(orders, order => order.customer))) // [ 'Ada', 'Bob' ]
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+from collections import Counter
+
+import rufdb
+
+db = rufdb.open("shop.json", {
+    "orders": [
+        {"customer": "Ada", "total": 40},
+        {"customer": "Bob", "total": 15},
+        {"customer": "Ada", "total": 25},
+    ]
+})
+orders = db.data["orders"]
+
+print(sum(order["total"] for order in orders))  # 80
+print(Counter(order["customer"] for order in orders).most_common(1))  # [('Ada', 2)]
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Order {
+    customer: String,
+    total: u32,
+}
+
+fn main() -> Result<(), rufdb::Error> {
+    let db = rufdb::open("shop.json", vec![
+        Order { customer: "Ada".into(), total: 40 },
+        Order { customer: "Bob".into(), total: 15 },
+    ])?;
+
+    println!("{}", db.data.iter().map(|order| order.total).sum::<u32>()); // 55
+    Ok(())
+}
+```
+
+</TabItem>
+</Tabs>
+
+It is typed as well: TypeScript infers the type from your default data, the Python package has type hints, and in Rust the data is a type of your own.
+
+## Updates in microseconds
+
+In JavaScript, rufdb notices which parts of the data your function touches, and writes only those. Changing one of 10,000 records takes about 4 microseconds. Writing the whole file, as lowdb 7 does, takes 8 milliseconds, [two thousand times as long](/rufdb/docs/project/comparison/).
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const users = Array.from({ length: 10_000 }, (_, id) => ({ id, name: `User ${id}`, visits: 0 }))
+const db = new RufDB(new JSONFile('users.json'), { users })
+await db.write()
+
+// Each of these writes one short line, and not a megabyte.
+for (let i = 0; i < 1000; i++) {
+  await db.update(({ users }) => users[i].visits++)
+}
+```
+
+`db.json` is still a plain JSON file at every moment. A thread in the background puts the changes into it, about a second later. [How that works](/rufdb/docs/guides/safe-writes/#how-a-small-change-is-written)
+
+Python, Rust and C write the whole file each time.
+
+## A crash never leaves half a file
+
+`writeFile` empties your file first, and then fills it. If the program ends in between, or the disk is full, the data is gone. rufdb writes to a new file, and swaps that in when it is complete. You always have all of the old contents, or all of the new.
+
+There is nothing to turn on. [What happens when you write](/rufdb/docs/guides/safe-writes/#how-a-file-is-written)
+
+## Several programs, one file
+
+Your server runs in four processes. A cron job cleans up at night. You fix something by hand from the shell. A transaction reads, changes and writes the file as one step, and the others wait for their turn, so no change is lost.
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('stock.json'), { left: 3 })
+
+const left = await db.transaction(data => {
+  if (data.left === 0) throw new Error('sold out')
+  return --data.left
+})
+
+console.log(left) // 2
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+import rufdb
+
+db = rufdb.open("stock.json", {"left": 3})
+
+with db.transaction() as data:
+    if data["left"] == 0:
+        raise ValueError("sold out")
+    data["left"] -= 1
+
+print(db.data["left"])  # 2
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use rufdb::Error;
+
+fn main() -> Result<(), Error> {
+    let mut db = rufdb::open("stock.json", 3_u32)?;
+
+    let left = db.transaction(|left| {
+        *left = left.checked_sub(1).ok_or_else(|| Error::custom("sold out"))?;
+        Ok(*left)
+    })?;
+
+    println!("{left}"); // 2
+    Ok(())
+}
+```
+
+</TabItem>
+<TabItem label="Shell">
+
+```sh
+# Every command that changes the file is a transaction.
+rufdb stock.json patch '{"left": 2}'
+```
+
+</TabItem>
+</Tabs>
+
+If your function fails, nothing has happened. [More on transactions](/rufdb/docs/guides/transactions/)
+
+## Five languages
+
+JavaScript, Python, Rust, C and the shell use the same code to read and write, and the same lock. They can work on one file at the same moment. [What to watch for when they do](/rufdb/docs/guides/several-languages/)
+
+```js title="server.js"
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('db.json'), { signups: [] })
+await db.update(({ signups }) => signups.push({ email: 'ada@example.com' }))
+```
+
+```python title="report.py"
+import rufdb
+
+print(len(rufdb.open("db.json", {"signups": []}).data["signups"]), "signups")
+```
+
+```sh title="Terminal"
+rufdb db.json get signups.0.email
+```
+
+## Power cuts
+
+A program that has written a file has only given it to the operating system, which takes its time to put it on the disk. For data that has to be there whatever happens, ask rufdb to wait:
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('orders.json', { durable: true }), { orders: [] })
+await db.update(({ orders }) => orders.push({ id: 1 }))
+// It is on the disk now.
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+import rufdb
+
+db = rufdb.open("orders.json", {"orders": []}, durable=True)
+db.update(lambda data: data["orders"].append({"id": 1}))
+# It is on the disk now.
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use rufdb::RufDBSync;
+use rufdb::adapters::JsonFileSync;
+
+fn main() -> Result<(), rufdb::Error> {
+    let mut db = RufDBSync::new(JsonFileSync::new("orders.json").durable(), vec![]);
+    db.read()?;
+    db.update(|orders| orders.push(1))
+    // It is on the disk now.
+}
+```
+
+</TabItem>
+</Tabs>
+
+It costs from a fraction of a millisecond to many milliseconds, depending on the disk. [What `durable` does](/rufdb/docs/guides/safe-writes/#power-cuts)
+
+## Other formats, other places
+
+In JavaScript and Rust, an adapter decides where the data goes. There are adapters for JSON files, for any other text format, for plain text and for memory. Your own needs two functions.
+
+```js
+import { DataFile, RufDB } from 'rufdb'
+
+// One item per line.
+const todo = new RufDB(
+  new DataFile('todo.txt', {
+    parse: text => text.split('\n'),
+    stringify: items => items.join('\n')
+  }),
+  []
+)
+await todo.update(items => items.push('buy milk'))
+```
+
+[Other formats and storage](/rufdb/docs/guides/other-formats/)
+
+## A home for lowdb code
+
+Programs that were written for lowdb 7 run on rufdb. Change the import, and keep the code and the file:
+
+```diff lang="js"
+- import { JSONFilePreset } from 'lowdb/node'
++ import { JSONFilePreset } from 'rufdb/node'
+```
+
+rufdb passes lowdb 7's own tests. [Coming from lowdb](/rufdb/docs/from-lowdb/)
+
+## Nothing else to install
+
+The npm and Python packages come compiled, and have no dependencies. There is no server to run, no port to open and no account to make.
+
+## What it does not do
+
+rufdb holds all of the data in memory, and has no indexes. It is made for up to some tens of megabytes, on one machine. For more than that, use SQLite. [When to use it](/rufdb/docs/when-to-use-it/) has the details.

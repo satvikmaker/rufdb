@@ -1,100 +1,676 @@
 ---
 title: Rust
-description: An overview of the rufdb crate. The details are on docs.rs.
+description: The rufdb crate, with signatures, parameters, errors and examples.
 ---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components'
+import Param from '../../../../components/api/Param.astro'
+import Returns from '../../../../components/api/Returns.astro'
+import Spec from '../../../../components/api/Spec.astro'
+import Throws from '../../../../components/api/Throws.astro'
 
 ```sh
 cargo add rufdb
+cargo add serde --features derive
 ```
 
-Rust 1.89 or newer. This page is an overview; every item is documented on [docs.rs](https://docs.rs/rufdb).
+Rust 1.89 or newer. The same items are documented on [docs.rs](https://docs.rs/rufdb).
+
+## At a glance
+
+| Open | |
+|---|---|
+| [`rufdb::open(path, default)`](#rufdbopen) | A JSON file, sync |
+| [`rufdb::open_async(path, default)`](#rufdbopen_async) | A JSON file, async on Tokio |
+| [`RufDBSync::new(adapter, default)`](#new) | With another [adapter](#adapters), sync |
+| [`RufDB::new(adapter, default)`](#new) | With another [adapter](#adapters), async |
+
+| Use | |
+|---|---|
+| [`db.data`](#data) | The data, a value of your own type |
+| [`db.update(\|data\| …)`](#update) | Change it and store it |
+| [`db.transaction(\|data\| …)`](#transaction) | Change what is in the file now, while others wait |
+| [`db.write()`](#write), [`db.read()`](#read) | Store it, load it |
+
+| More | |
+|---|---|
+| [`SyncAdapter<T>`, `Adapter<T>`](#your-own-adapter) | Traits for storage of your own |
+| [`rufdb::Error`](#errors) | What everything returns when it fails |
+| [`json_merge_patch`](#json_merge_patch) | Apply a JSON Merge Patch to a `Value` |
+
+Every write replaces the whole file, in one step. The data is a type of your own, and rufdb cannot see what a closure changes in it, as it can [in JavaScript](/rufdb/docs/reference/javascript/#dbupdatefn).
 
 ## Open a file
 
-`rufdb::open(path, default)` returns a `LowSync`, and `rufdb::open_async` a `Low`. If the file does not exist, `data` is the default, and the first write creates it. The data can be any type that implements serde's `Serialize` and `DeserializeOwned`, or a `serde_json::Value`.
+### `rufdb::open`
+
+```rs
+pub fn open<T: Serialize + DeserializeOwned>(
+    path: impl Into<PathBuf>,
+    default_data: T,
+) -> Result<RufDBSync<T>, Error>
+```
+
+Opens a JSON file and reads it. If the file does not exist, `db.data` is the default, and the first write creates the file.
+
+<Spec>
+  <Param name="path" type="impl Into<PathBuf>">The file: a `&str`, a `String`, a `PathBuf`. Directories that do not exist are created by the first write.</Param>
+  <Param name="default_data" type="T">What the data is if there is no file yet. `T` is any type that implements serde's `Serialize` and `DeserializeOwned`, or `serde_json::Value`.</Param>
+  <Returns type="RufDBSync<T>">The [database](#rufdbsync-and-rufdb).</Returns>
+  <Throws kind="Errors" type="Error::Json">The file is not valid JSON, or does not fit `T`.</Throws>
+  <Throws kind="Errors" type="Error::Io">The file cannot be read. A missing file is not an error.</Throws>
+</Spec>
+
+<Tabs>
+<TabItem label="A struct">
+
+```rust
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Default)]
+struct Data {
+    posts: Vec<Post>,
+    // For files from before there was a theme.
+    #[serde(default)]
+    theme: Option<String>,
+}
+
+#[derive(Serialize, Deserialize)]
+struct Post {
+    title: String,
+    views: u32,
+}
+
+fn main() -> Result<(), rufdb::Error> {
+    let mut db = rufdb::open("db.json", Data::default())?;
+    db.update(|data| data.posts.push(Post { title: "Hello".into(), views: 0 }))?;
+
+    println!("{}", db.data.posts[0].title); // Hello
+    Ok(())
+}
+```
+
+</TabItem>
+<TabItem label="A number">
 
 ```rust
 fn main() -> Result<(), rufdb::Error> {
     let mut db = rufdb::open("visits.json", 0_u64)?;
     db.update(|visits| *visits += 1)?;
-    println!("visit number {}", db.data);
+
+    println!("visit number {}", db.data); // visit number 1
     Ok(())
 }
 ```
+
+</TabItem>
+<TabItem label="A map">
+
+```rust
+use std::collections::BTreeMap;
+
+fn main() -> Result<(), rufdb::Error> {
+    let mut db = rufdb::open("ages.json", BTreeMap::<String, u8>::new())?;
+    db.update(|ages| {
+        ages.insert("Ada".into(), 36);
+    })?;
+
+    println!("{:?}", db.data.get("Ada")); // Some(36)
+    Ok(())
+}
+```
+
+</TabItem>
+<TabItem label="Any JSON">
+
+```rust
+use serde_json::json;
+
+fn main() -> Result<(), rufdb::Error> {
+    let mut db = rufdb::open("db.json", json!({ "posts": [] }))?;
+    db.update(|data| data["theme"] = json!("dark"))?;
+
+    println!("{}", db.data); // {"posts":[],"theme":"dark"}
+    Ok(())
+}
+```
+
+</TabItem>
+</Tabs>
+
+### `rufdb::open_async`
+
+```rs
+pub async fn open_async<T: Serialize + DeserializeOwned + Send + 'static>(
+    path: impl Into<PathBuf>,
+    default_data: T,
+) -> Result<RufDB<T>, Error>
+```
+
+The same for async code. It takes the same parameters, needs a Tokio runtime, and the feature `async`, which is on by default. Files are read and written on Tokio's threads for blocking work.
 
 ```rust
 #[tokio::main]
 async fn main() -> Result<(), rufdb::Error> {
     let mut db = rufdb::open_async("visits.json", 0_u64).await?;
     db.update(|visits| *visits += 1).await?;
+
+    println!("{}", db.data); // 1
     Ok(())
 }
 ```
 
-To keep a database in a struct, name its type `LowSync<T>`, or `Low<T>` if it is async:
+## `RufDBSync` and `RufDB`
+
+```rs
+pub struct RufDBSync<T, A = JsonFileSync<T>> {
+    pub adapter: A,
+    pub data: T,
+}
+
+pub struct RufDB<T, A = JsonFile<T>> {
+    pub adapter: A,
+    pub data: T,
+}
+```
+
+A value, and an [adapter](#adapters) that loads and stores it. The two have the same methods; those of `RufDB` are async. `T` is your type, and `A` is a JSON file unless you say otherwise, so in a struct you can leave it out:
 
 ```rust
 struct App {
-    visits: rufdb::LowSync<u64>,
+    visits: rufdb::RufDBSync<u64>,
 }
 
-# fn main() -> Result<(), rufdb::Error> {
-let app = App { visits: rufdb::open("visits.json", 0)? };
-# Ok(())
-# }
+fn main() -> Result<(), rufdb::Error> {
+    let mut app = App { visits: rufdb::open("visits.json", 0)? };
+    app.visits.update(|visits| *visits += 1)
+}
 ```
 
-## `LowSync` and `Low`
+`LowSync` and `Low`, the names before 3.0, still work.
 
-| | |
-|---|---|
-| `new(adapter, default)` | Pair an [adapter](#adapters) with data. Loads nothing. |
-| `data` | The data. Change it as you like; nothing is stored until you call a method. |
-| `read()` | Load what is stored. If there is nothing yet, `data` stays. |
-| `write()` | Store `data`. |
-| `update(f)` | Call `f(&mut data)`, then `write()`. If that fails, the change stays in `data`. |
-| `transaction(f)` | [Read, change and write in one step](/rufdb/docs/guides/transactions/). `f` returns a `Result`; on `Err`, nothing changes. Needs `T: Clone`. |
-| `adapter` | The adapter. |
+### `new`
 
-The methods of `Low` are async.
+```rs
+pub fn new(adapter: A, default_data: T) -> Self
+```
+
+Makes a database from an adapter. It touches no storage: call [`read`](#read) to load what is there. For a JSON file, [`rufdb::open`](#rufdbopen) does both.
+
+<Spec>
+  <Param name="adapter" type="A: SyncAdapter<T>">Where the data is kept. `Adapter<T>` for `RufDB`.</Param>
+  <Param name="default_data" type="T">What the data is until something is stored.</Param>
+</Spec>
+
+```rust
+use rufdb::RufDBSync;
+use rufdb::adapters::JsonFileSync;
+
+fn main() -> Result<(), rufdb::Error> {
+    let file = JsonFileSync::new("orders.json").durable();
+    let mut db = RufDBSync::new(file, Vec::<String>::new());
+    db.read()?;
+
+    // The order is on the disk before this returns.
+    db.update(|orders| orders.push("a book".into()))
+}
+```
+
+### `data`
+
+A public field with your value. Read it with everything Rust has, and change it as you like. Nothing is stored until you call `write`, `update` or `transaction`.
+
+```rust
+#[derive(serde::Serialize, serde::Deserialize)]
+struct Post {
+    title: String,
+    views: u32,
+}
+
+fn main() -> Result<(), rufdb::Error> {
+    let db = rufdb::open("db.json", vec![
+        Post { title: "Hello".into(), views: 3 },
+        Post { title: "Popular".into(), views: 900 },
+    ])?;
+
+    let hello = db.data.iter().find(|post| post.title == "Hello");
+    println!("{}", hello.map_or(0, |post| post.views)); // 3
+    println!("{}", db.data.iter().filter(|post| post.views > 100).count()); // 1
+    Ok(())
+}
+```
+
+### `update`
+
+```rs
+pub fn update(&mut self, change: impl FnOnce(&mut T)) -> Result<(), Error>
+```
+
+Changes `data`, then stores all of it. It stores what your program has in memory. If other programs change the file too, use a [transaction](#transaction).
+
+<Spec>
+  <Param name="change" type="impl FnOnce(&mut T)">Changes the data.</Param>
+  <Throws kind="Errors" type="Error">It could not be stored. The change stays in `data`, and the file as it was.</Throws>
+</Spec>
+
+### `transaction`
+
+```rs
+pub fn transaction<R>(
+    &mut self,
+    change: impl FnOnce(&mut T) -> Result<R, Error>,
+) -> Result<R, Error>
+where
+    T: Clone
+```
+
+Reads the file, changes the data, and writes it, [all in one step](/rufdb/docs/guides/transactions/). Every other transaction on the file waits meanwhile, in this program and in others, in any language.
+
+<Spec>
+  <Param name="change" type="impl FnOnce(&mut T) -> Result<R, Error>">
+    Gets the data as it is stored **now**, or a clone of `data` if nothing is stored yet. Return an `Err` to give up, such as one from [`Error::custom`](#errorcustom).
+  </Param>
+  <Returns type="R">What the closure returned, once the change is stored.</Returns>
+  <Throws kind="Errors" type="Error">The one from your closure, or the reason why the file could not be locked, read or written. Neither the file nor `data` changes.</Throws>
+</Spec>
+
+<Tabs>
+<TabItem label="Count">
+
+```rust
+fn main() -> Result<(), rufdb::Error> {
+    let mut db = rufdb::open("visits.json", 0_u64)?;
+
+    let visits = db.transaction(|visits| {
+        *visits += 1;
+        Ok(*visits)
+    })?;
+
+    println!("{visits}"); // 1
+    Ok(())
+}
+```
+
+</TabItem>
+<TabItem label="Give up">
+
+```rust
+use rufdb::Error;
+
+fn main() -> Result<(), Error> {
+    let mut db = rufdb::open("stock.json", 0_u32)?;
+
+    let sold = db.transaction(|left| {
+        *left = left.checked_sub(1).ok_or_else(|| Error::custom("sold out"))?;
+        Ok(*left)
+    });
+
+    println!("{}", sold.unwrap_err()); // sold out
+    println!("{}", db.data); // 0
+    Ok(())
+}
+```
+
+</TabItem>
+<TabItem label="Async">
+
+```rust
+#[tokio::main]
+async fn main() -> Result<(), rufdb::Error> {
+    let mut db = rufdb::open_async("jobs.json", vec!["resize".to_string()]).await?;
+
+    // Any number of processes can do this. No two get the same job.
+    let job = db.transaction(|waiting| Ok(waiting.pop())).await?;
+
+    println!("{job:?}"); // Some("resize")
+    Ok(())
+}
+```
+
+</TabItem>
+</Tabs>
+
+A transaction inside another one on the same file waits for it forever.
+
+### `write`
+
+```rs
+pub fn write(&self) -> Result<(), Error>
+```
+
+Stores `data`, in place of what is stored. Use it after changes that you made to `data` yourself:
+
+```rust
+fn main() -> Result<(), rufdb::Error> {
+    let mut db = rufdb::open("numbers.json", Vec::<u32>::new())?;
+
+    for number in 0..1000 {
+        db.data.push(number);
+    }
+    db.write()
+}
+```
+
+### `read`
+
+```rs
+pub fn read(&mut self) -> Result<(), Error>
+```
+
+Loads what is stored into `data`, in place of what was there. If nothing is stored yet, `data` stays as it is. `open` has done this once already; do it again to see what other programs have changed.
+
+### `adapter`
+
+A public field with the adapter. `db.adapter.path()` is the file, if it is one.
 
 ## Adapters
 
+They are in `rufdb::adapters`. Those that end in `Sync` are for `RufDBSync`, and the others for `RufDB`. The async file adapters need a Tokio runtime.
+
 | Sync | Async | Stores |
 |---|---|---|
-| `JsonFileSync<T>` | `JsonFile<T>` | JSON, indented by two spaces |
-| `DataFileSync<T>` | `DataFile<T>` | [Any text format](/rufdb/docs/guides/other-formats/) |
-| `TextFileSync` | `TextFile` | A `String` |
-| `MemorySync<T>` | `Memory<T>` | A copy of the data, in memory |
-| `WebStorage<T, S>` | | JSON under one key of a key-value store, such as the browser's |
+| [`JsonFileSync<T>`](#jsonfilesync-and-jsonfile) | `JsonFile<T>` | JSON, indented by two spaces |
+| [`DataFileSync<T>`](#datafilesync-and-datafile) | `DataFile<T>` | Any text format |
+| [`TextFileSync`](#textfilesync-and-textfile) | `TextFile` | A `String` |
+| [`MemorySync<T>`](#memorysync-and-memory) | `Memory<T>` | A copy of the data, in memory |
+| [`WebStorage<T, S>`](#webstorage) | | JSON under one key of a key-value store, such as the browser's |
 
-They are in `rufdb::adapters`. The file adapters have `.durable()`, for writes that [survive a power cut](/rufdb/docs/guides/safe-writes/#power-cuts). The async ones need a Tokio runtime.
+### `JsonFileSync` and `JsonFile`
 
-To write your own, implement `SyncAdapter<T>` or `Adapter<T>`.
+```rs
+pub fn new(path: impl Into<PathBuf>) -> Self
+pub fn durable(self) -> Self
+pub fn path(&self) -> &Path
+```
+
+<Spec>
+  <Param kind="Methods" name="new(path)" type="impl Into<PathBuf>">The file. Nothing is opened yet.</Param>
+  <Param kind="Methods" name="durable()" optional>Wait until every write is on the disk, so that it [survives a power cut](/rufdb/docs/guides/safe-writes/#power-cuts). Costs from a fraction of a millisecond to many milliseconds.</Param>
+  <Param kind="Methods" name="path()" optional>The path you gave it.</Param>
+</Spec>
+
+`DataFile`, `TextFile` and their sync versions have `durable` and `path` too.
+
+### `DataFileSync` and `DataFile`
+
+```rs
+pub fn new(
+    path: impl Into<PathBuf>,
+    parse: impl Fn(&str) -> Result<T, Error> + Send + Sync + 'static,
+    stringify: impl Fn(&T) -> Result<String, Error> + Send + Sync + 'static,
+) -> Self
+```
+
+Keeps the data in any text format. [Other formats](/rufdb/docs/guides/other-formats/) has an example with TOML.
+
+<Spec>
+  <Param name="path" type="impl Into<PathBuf>">The file.</Param>
+  <Param name="parse" type="Fn(&str) -> Result<T, Error>">Turns the text of the file into data. Wrap the errors of another crate with `Error::custom`.</Param>
+  <Param name="stringify" type="Fn(&T) -> Result<String, Error>">Turns the data into text.</Param>
+</Spec>
+
+```rust
+use rufdb::RufDBSync;
+use rufdb::adapters::DataFileSync;
+
+fn main() -> Result<(), rufdb::Error> {
+    // One item per line.
+    let file = DataFileSync::new(
+        "todo.txt",
+        |text| Ok(text.lines().map(str::to_owned).collect()),
+        |items: &Vec<String>| Ok(items.join("\n")),
+    );
+
+    let mut db = RufDBSync::new(file, vec![]);
+    db.read()?;
+    db.update(|items| items.push("buy milk".into()))
+}
+```
+
+### `TextFileSync` and `TextFile`
+
+```rs
+pub fn new(path: impl Into<PathBuf>) -> Self
+```
+
+Keeps a `String` in a file, as it is.
+
+```rust
+use rufdb::RufDBSync;
+use rufdb::adapters::TextFileSync;
+
+fn main() -> Result<(), rufdb::Error> {
+    let mut note = RufDBSync::new(TextFileSync::new("note.txt"), String::new());
+    note.read()?;
+    note.update(|text| text.push_str("One more line\n"))
+}
+```
+
+### `MemorySync` and `Memory`
+
+```rs
+pub fn new() -> Self
+```
+
+Keeps a copy of the data in memory, for [tests](/rufdb/docs/guides/testing/).
+
+```rust
+use rufdb::RufDBSync;
+use rufdb::adapters::MemorySync;
+
+fn main() -> Result<(), rufdb::Error> {
+    let mut db = RufDBSync::new(MemorySync::new(), vec![1, 2]);
+    db.update(|numbers| numbers.push(3))?;
+
+    println!("{:?}", db.data); // [1, 2, 3]
+    Ok(())
+}
+```
+
+### `WebStorage`
+
+```rs
+pub fn new(key: impl Into<String>, backend: S) -> Self
+pub fn backend(&self) -> &S
+
+pub trait StorageBackend {
+    fn get_item(&self, key: &str) -> Result<Option<String>, Error>;
+    fn set_item(&self, key: &str, value: &str) -> Result<(), Error>;
+}
+```
+
+Keeps the data as JSON under one key of anything that maps strings to strings. It is made for the browser's `localStorage`, on WebAssembly, and you provide the two functions that reach it.
+
+<Spec>
+  <Param name="key" type="impl Into<String>">The key to use.</Param>
+  <Param name="backend" type="S: StorageBackend">The store.</Param>
+</Spec>
+
+```rust
+use std::cell::RefCell;
+use std::collections::HashMap;
+
+use rufdb::adapters::{StorageBackend, WebStorage};
+use rufdb::{Error, RufDBSync};
+
+#[derive(Default)]
+struct Store(RefCell<HashMap<String, String>>);
+
+impl StorageBackend for Store {
+    fn get_item(&self, key: &str) -> Result<Option<String>, Error> {
+        Ok(self.0.borrow().get(key).cloned())
+    }
+
+    fn set_item(&self, key: &str, value: &str) -> Result<(), Error> {
+        self.0.borrow_mut().insert(key.into(), value.into());
+        Ok(())
+    }
+}
+
+fn main() -> Result<(), Error> {
+    let mut db = RufDBSync::new(WebStorage::new("prefs", Store::default()), vec![1]);
+    db.update(|numbers| numbers.push(2))?;
+
+    println!("{:?}", db.adapter.backend().get_item("prefs")?); // Some("[1,2]")
+    Ok(())
+}
+```
+
+### Your own adapter
+
+```rs
+pub trait SyncAdapter<T> {
+    fn read(&self) -> Result<Option<T>, Error>;
+    fn write(&self, data: &T) -> Result<(), Error>;
+    fn lock(&self) -> Result<LockGuard, Error> { /* locks nothing */ }
+}
+
+pub trait Adapter<T> {
+    async fn read(&self) -> Result<Option<T>, Error>;
+    async fn write(&self, data: &T) -> Result<(), Error>;
+    async fn lock(&self) -> Result<LockGuard, Error> { /* locks nothing */ }
+}
+```
+
+Implement one of them to keep the data anywhere you like. The futures of `Adapter` have to be `Send`.
+
+<Spec>
+  <Param kind="Methods" name="read">Loads the data. `None` means that nothing is stored yet.</Param>
+  <Param kind="Methods" name="write">Stores the data, in place of what was there.</Param>
+  <Param kind="Methods" name="lock" optional>
+    Keeps other transactions out until the guard is dropped. `LockGuard::new(held)` makes one from any value whose `Drop` lets go of the lock, such as a locked `std::fs::File`.
+  </Param>
+</Spec>
+
+```rust
+use std::cell::RefCell;
+
+use rufdb::{Error, RufDBSync, SyncAdapter};
+
+#[derive(Default)]
+struct Cell(RefCell<Option<u32>>);
+
+impl SyncAdapter<u32> for Cell {
+    fn read(&self) -> Result<Option<u32>, Error> {
+        Ok(*self.0.borrow())
+    }
+
+    fn write(&self, data: &u32) -> Result<(), Error> {
+        self.0.replace(Some(*data));
+        Ok(())
+    }
+}
+
+fn main() -> Result<(), Error> {
+    let mut db = RufDBSync::new(Cell::default(), 0);
+    db.update(|number| *number += 1)?;
+
+    println!("{:?}", db.adapter.read()?); // Some(1)
+    Ok(())
+}
+```
+
+`Box<dyn SyncAdapter<T>>` is an adapter too, for when you choose one while the program runs.
 
 ## Errors
 
-Everything returns `rufdb::Error`:
+```rs
+#[non_exhaustive]
+pub enum Error {
+    Io { op: Operation, path: PathBuf, source: Arc<io::Error> },
+    Json { path: Option<PathBuf>, source: Arc<serde_json::Error> },
+    DepthLimit { path: Option<PathBuf> },
+    Custom(Arc<dyn std::error::Error + Send + Sync>),
+}
+```
+
+Everything returns `rufdb::Error`. It can be cloned, and its message includes the cause.
 
 | Variant | Meaning |
 |---|---|
-| `Io { op, path, source }` | The file could not be read, written or locked. `path` can also be its directory, its lock file or its temporary file |
-| `Json { path, source }` | The file is not valid JSON, or does not fit the type |
-| `DepthLimit { path }` | The data has more than 127 levels of nesting |
-| `Custom(source)` | An error from your own closure or adapter, made with `Error::custom` |
+| `Io` | The file could not be read, written or locked. `op` says which: `Read`, `Write`, `Create`, `Flush` or `Lock`. `path` can also be its directory, its lock file or its temporary file |
+| `Json` | The file is not valid JSON or does not fit the type, or the data cannot be written as JSON |
+| `DepthLimit` | The data has more than 127 levels of nesting (`adapters::MAX_DEPTH`) |
+| `Custom` | An error from your own closure or adapter |
 
-`error.path()` and `error.io_kind()` answer the usual questions, and `source()` gives the original error.
+<Spec>
+  <Param kind="Methods" name="path()" type="Option<&Path>" optional>The file that the error names, if it names one.</Param>
+  <Param kind="Methods" name="io_kind()" type="Option<io::ErrorKind>" optional>The kind of an `Io` error, such as `PermissionDenied`.</Param>
+  <Param kind="Methods" name="source()" type="Option<&dyn Error>" optional>The original `std::io::Error` or `serde_json::Error`.</Param>
+</Spec>
 
-## Merge patches
+```rust
+use std::io::ErrorKind;
 
-`rufdb::json_merge_patch(&mut value, &patch)` applies a [JSON Merge Patch](https://datatracker.ietf.org/doc/html/rfc7396) to a `serde_json::Value`.
+use rufdb::Error;
+
+fn main() {
+    std::fs::write("db.json", "[1, 2").unwrap();
+
+    match rufdb::open("db.json", Vec::<u32>::new()) {
+        Ok(db) => println!("{:?}", db.data),
+        Err(Error::Json { .. }) => println!("somebody broke the file"), // somebody broke the file
+        Err(error) if error.io_kind() == Some(ErrorKind::PermissionDenied) => println!("no permission"),
+        Err(error) => println!("{error}"),
+    }
+}
+```
+
+### `Error::custom`
+
+```rs
+pub fn custom(source: impl Into<Box<dyn std::error::Error + Send + Sync>>) -> Self
+```
+
+Makes an `Error` from a message, or from any other error.
+
+```rust
+use rufdb::Error;
+
+fn main() {
+    println!("{}", Error::custom("out of stock")); // out of stock
+
+    let error = "seven".parse::<u32>().map_err(Error::custom).unwrap_err();
+    println!("{error}"); // invalid digit found in string
+}
+```
+
+## `json_merge_patch`
+
+```rs
+pub fn json_merge_patch(target: &mut Value, patch: &Value)
+```
+
+Applies a [JSON Merge Patch](https://datatracker.ietf.org/doc/html/rfc7396) to a `serde_json::Value`.
+
+<Spec>
+  <Param name="target" type="&mut Value">What to change.</Param>
+  <Param name="patch" type="&Value">A `null` in it deletes that key. Objects are merged. Everything else, arrays included, replaces what was there.</Param>
+</Spec>
+
+```rust
+use serde_json::json;
+
+fn main() {
+    let mut post = json!({ "title": "Draft", "tags": ["a", "b"], "draft": true });
+    rufdb::json_merge_patch(&mut post, &json!({ "title": "Final", "tags": ["c"], "draft": null }));
+
+    println!("{post}"); // {"tags":["c"],"title":"Final"}
+}
+```
 
 ## Features
 
 | Feature | Default | |
 |---|---|---|
 | `async` | yes | `open_async` and the async file adapters, with Tokio |
-| `cli` | | The `rufdb` command |
+| `cli` | | The [`rufdb` command](/rufdb/docs/reference/cli/) |
 | `ffi` | | The [C library](/rufdb/docs/reference/c/) |
 
-Without `async` the only dependencies are `serde` and `serde_json`, and the crate builds for `wasm32-unknown-unknown`.
+Without `async` the only dependencies are `serde`, `serde_json`, `xxhash-rust` and, on Linux, `rustix`, and the crate builds for `wasm32-unknown-unknown`:
+
+```sh
+cargo add rufdb --no-default-features
+```
+
+Objects in a `serde_json::Value` are written with their keys sorted. To keep the order in which they were added, turn on the `preserve_order` feature of `serde_json` in your own `Cargo.toml`.

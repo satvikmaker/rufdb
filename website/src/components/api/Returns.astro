@@ -1,0 +1,9 @@
+---
+const { type } = Astro.props as { type: string }
+---
+
+<div class="entry returns">
+  <span class="kind">Returns</span>
+  <dt><code class="type">{type}</code></dt>
+  <dd><slot /></dd>
+</div>

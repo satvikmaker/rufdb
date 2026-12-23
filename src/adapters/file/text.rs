@@ -1,8 +1,10 @@
 use std::path::{Path, PathBuf};
+use std::sync::{Mutex, Weak};
 
-use super::fs;
 use crate::adapter::{LockGuard, SyncAdapter};
 use crate::error::Error;
+use crate::fs::{Flush, LockFile, Locked, WriteLock};
+use crate::journal;
 
 /// Keeps a `String` in a file, as is.
 ///
@@ -12,6 +14,8 @@ use crate::error::Error;
 pub struct TextFileSync {
     path: PathBuf,
     durable: bool,
+    /// The lock of the transaction in progress, if there is one.
+    lock: Mutex<Weak<Locked>>,
 }
 
 impl TextFileSync {
@@ -19,6 +23,7 @@ impl TextFileSync {
         Self {
             path: path.into(),
             durable: false,
+            lock: Mutex::default(),
         }
     }
 
@@ -36,14 +41,20 @@ impl TextFileSync {
 
 impl SyncAdapter<String> for TextFileSync {
     fn read(&self) -> Result<Option<String>, Error> {
-        fs::read(&self.path)
+        journal::read(&self.path)
     }
 
     fn write(&self, data: &String) -> Result<(), Error> {
-        fs::replace(&self.path, data, self.durable)
+        let lock = match LockFile::upgrade(&self.lock) {
+            Some(lock) => WriteLock::Transaction(lock),
+            None => WriteLock::wait(&self.path)?,
+        };
+        journal::replace(&self.path, data, Flush::if_durable(self.durable), lock)
     }
 
     fn lock(&self) -> Result<LockGuard, Error> {
-        Ok(LockGuard::new(fs::lock(&self.path)?))
+        let lock = LockFile::lock(&self.path)?;
+        lock.remember_in(&self.lock);
+        Ok(LockGuard::new(lock))
     }
 }

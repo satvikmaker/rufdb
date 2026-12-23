@@ -8,29 +8,29 @@ description: Test code that uses a database without leaving files around.
 `Memory` and `MemorySync` take the place of a file.
 
 ```js
-import { Low, Memory } from 'rufdb'
+import { Memory, RufDB } from 'rufdb'
 
 const addPost = (db, title) => db.update(({ posts }) => posts.push({ title }))
 
-const db = new Low(new Memory(), { posts: [] })
+const db = new RufDB(new Memory(), { posts: [] })
 await addPost(db, 'Hello')
 console.assert(db.data.posts.length === 1)
 ```
 
-The JavaScript presets do this by themselves when `NODE_ENV` is `test`, as lowdb's do. Vitest and Jest set that. Every call to a preset then gets an empty database of its own.
+`JSONFilePreset` and `JSONFileSyncPreset` do this by themselves when `NODE_ENV` is `test`, as lowdb's do. Vitest and Jest set that. `new RufDB(new JSONFile(…))` always uses the file.
 
 In Rust, let your code accept any adapter:
 
 ```rust
 use rufdb::adapters::MemorySync;
-use rufdb::{Error, LowSync, SyncAdapter};
+use rufdb::{Error, RufDBSync, SyncAdapter};
 
-fn add<A: SyncAdapter<Vec<String>>>(db: &mut LowSync<Vec<String>, A>, title: &str) -> Result<(), Error> {
+fn add<A: SyncAdapter<Vec<String>>>(db: &mut RufDBSync<Vec<String>, A>, title: &str) -> Result<(), Error> {
     db.update(|posts| posts.push(title.into()))
 }
 
 # fn main() -> Result<(), rufdb::Error> {
-let mut db = LowSync::new(MemorySync::new(), vec![]);
+let mut db = RufDBSync::new(MemorySync::new(), vec![]);
 add(&mut db, "Hello")?;
 assert_eq!(db.data, ["Hello"]);
 # Ok(())

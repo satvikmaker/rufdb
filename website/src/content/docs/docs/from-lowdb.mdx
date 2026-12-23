@@ -1,9 +1,9 @@
 ---
 title: Coming from lowdb
-description: rufdb has the API of lowdb 7. What to change, and what is different.
+description: Code written for lowdb 7 runs on rufdb. How to move, and what is different.
 ---
 
-The JavaScript package has the API of lowdb 7. It reads the `db.json` you have, and writes it the way lowdb does.
+Code written for lowdb 7 runs on rufdb with one change. It reads the `db.json` you have, and writes it the way lowdb does.
 
 ## Change the imports
 
@@ -25,14 +25,40 @@ Replace `lowdb` with `rufdb` in every import. The rest of your code stays as it 
 
 `lowdb/browser` has no counterpart: rufdb is a native addon and does not run in a browser.
 
+## Then move to `RufDB`
+
+`Low` works like lowdb's, and so it also writes the whole file for every change. `RufDB` writes only what changed, which is [about a thousand times faster](/rufdb/docs/project/comparison/) for a file with 10,000 records, and every update is a transaction.
+
+```diff lang="js"
+- import { JSONFilePreset } from 'rufdb/node'
++ import { JSONFile, RufDB } from 'rufdb'
+
+- const db = await JSONFilePreset('db.json', { posts: [] })
++ const db = new RufDB(new JSONFile('db.json'), { posts: [] })
++ await db.read()
+```
+
+The one thing to look for in your code are changes to `db.data` that a `db.write()` stores later. Move them into `update`:
+
+```diff lang="js"
+- db.data.posts.push({ title: 'Hello' })
+- await db.write()
++ await db.update(({ posts }) => posts.push({ title: 'Hello' }))
+```
+
+In TypeScript, the compiler finds them for you.
+
+Move all code that changes one `db.json` at the same time. A `Low` stores everything it has in memory, as it always has, and with that overwrites what a `RufDB` has changed since the `Low` last read the file.
+
 ## What you gain
 
+- Updates that take microseconds, with [`RufDB`](/rufdb/docs/reference/javascript/#rufdb).
 - [Transactions](/rufdb/docs/guides/transactions/), so that several processes can change one file.
 - Writes that cannot get in each other's way. lowdb 7 writes every version of `db.json` to the same `.db.json.tmp` first, so two processes writing at once can fail, or leave half a file.
 - A [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts) option.
 - The same file from [Python, Rust, C and the shell](/rufdb/docs/guides/several-languages/).
 
-## What is different
+## What is different in `Low`
 
 | | lowdb 7 | rufdb |
 |---|---|---|
@@ -46,6 +72,18 @@ Replace `lowdb` with `rufdb` in every import. The rest of your code stays as it 
 
 ## What about lowdb 8?
 
-lowdb 8 is a new design. It keeps the data in a `.jsonl` file, as a log that every update adds a line to. That makes updates much faster, and they cannot be forgotten, since the data can only be changed through `update`. In exchange, one process may open the file at a time, and adapters, presets and the async API are gone.
+lowdb 8 is a new design, and a fast one. It does not rewrite the file for every update: it adds a line that says what changed. rufdb 3 does the same, and learned that from it. The difference is in where the line goes, and who may add one.
 
-If one process owns the data and changes it often, lowdb 8 is a good choice. If you want a plain JSON file, more than one process, or the code you already have, stay with the lowdb 7 API and use rufdb. The [comparison](/rufdb/docs/project/comparison/) has measurements of all three.
+| | lowdb 8 | rufdb 3, `RufDB` |
+|---|---|---|
+| The file | `.jsonl`: the data, followed by a log of changes | A plain `.json`. The changes are in [a file beside it](/rufdb/docs/guides/safe-writes/#the-files-beside-yours) for about a second |
+| Processes that may change it at once | One | Any number |
+| Reading `db.data` | Through a view that checks every access | Plain objects |
+| Async, adapters, presets | No | Yes |
+| A write that survives a power cut | No | [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts) |
+| Languages | JavaScript | JavaScript, Python, Rust, C, shell |
+| Installs | Plain JavaScript, on any platform | A compiled addon, for [these platforms](/rufdb/docs/reference/javascript/) |
+
+The [comparison](/rufdb/docs/project/comparison/) has measurements of all three.
+
+To move from lowdb 8, open the `.jsonl` file with it one last time, and store `db.data` with rufdb.

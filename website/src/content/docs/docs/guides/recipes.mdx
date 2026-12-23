@@ -1,0 +1,483 @@
+---
+title: Recipes
+description: Complete examples for common jobs, to copy and change.
+---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components'
+
+## Records with IDs
+
+Add, find, change and remove. Keep the records in an object with the ID as the key, and you need no search to find one.
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { randomUUID } from 'node:crypto'
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('users.json'), { users: {} })
+await db.read()
+
+async function addUser(user) {
+  const id = randomUUID()
+  await db.update(({ users }) => {
+    users[id] = user
+  })
+  return id
+}
+
+const findUser = id => db.data.users[id]
+
+const changeUser = (id, changes) =>
+  db.update(({ users }) => {
+    if (!users[id]) throw new Error(`no user ${id}`)
+    Object.assign(users[id], changes)
+  })
+
+const removeUser = id =>
+  db.update(({ users }) => {
+    delete users[id]
+  })
+
+const id = await addUser({ name: 'Ada', age: 36 })
+await changeUser(id, { age: 37 })
+console.log(findUser(id)) // { name: 'Ada', age: 37 }
+
+await removeUser(id)
+console.log(findUser(id)) // undefined
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+from uuid import uuid4
+
+import rufdb
+
+db = rufdb.open("users.json", {"users": {}})
+
+
+def add_user(user):
+    user_id = str(uuid4())
+    with db.transaction() as data:
+        data["users"][user_id] = user
+    return user_id
+
+
+def find_user(user_id):
+    return db.data["users"].get(user_id)
+
+
+def change_user(user_id, **changes):
+    with db.transaction() as data:
+        data["users"][user_id].update(changes)
+
+
+def remove_user(user_id):
+    with db.transaction() as data:
+        del data["users"][user_id]
+
+
+ada = add_user({"name": "Ada", "age": 36})
+change_user(ada, age=37)
+print(find_user(ada))  # {'name': 'Ada', 'age': 37}
+
+remove_user(ada)
+print(find_user(ada))  # None
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use std::collections::BTreeMap;
+
+use rufdb::Error;
+use serde::{Deserialize, Serialize};
+
+#[derive(Serialize, Deserialize, Default, Clone)]
+struct Data {
+    next_id: u32,
+    users: BTreeMap<u32, User>,
+}
+
+#[derive(Serialize, Deserialize, Clone, Debug)]
+struct User {
+    name: String,
+    age: u8,
+}
+
+fn main() -> Result<(), Error> {
+    let mut db = rufdb::open("users.json", Data::default())?;
+
+    let id = db.transaction(|data| {
+        data.next_id += 1;
+        data.users.insert(data.next_id, User { name: "Ada".into(), age: 36 });
+        Ok(data.next_id)
+    })?;
+
+    db.transaction(|data| {
+        let user = data.users.get_mut(&id).ok_or_else(|| Error::custom("no such user"))?;
+        user.age = 37;
+        Ok(())
+    })?;
+
+    println!("{:?}", db.data.users.get(&id)); // Some(User { name: "Ada", age: 37 })
+    Ok(())
+}
+```
+
+</TabItem>
+</Tabs>
+
+## Settings
+
+Your next version will have a setting that the files of your users do not have yet. Put the defaults under what is stored:
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { homedir } from 'node:os'
+import { join } from 'node:path'
+import { JSONFile, RufDB } from 'rufdb'
+
+const defaults = { theme: 'light', fontSize: 14, telemetry: false }
+
+export async function openSettings(directory = join(homedir(), '.config', 'my-app')) {
+  const db = new RufDB(new JSONFile(join(directory, 'settings.json')), {})
+  await db.read()
+  return {
+    get: name => ({ ...defaults, ...db.data })[name],
+    set: (name, value) =>
+      db.update(data => {
+        data[name] = value
+      })
+  }
+}
+
+const settings = await openSettings('config')
+await settings.set('theme', 'dark')
+console.log(settings.get('theme'), settings.get('fontSize')) // dark 14
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+from pathlib import Path
+
+import rufdb
+
+DEFAULTS = {"theme": "light", "font_size": 14, "telemetry": False}
+
+
+class Settings:
+    def __init__(self, directory: Path):
+        self._db = rufdb.open(directory / "settings.json", {})
+
+    def __getitem__(self, name):
+        return (DEFAULTS | self._db.data)[name]
+
+    def __setitem__(self, name, value):
+        with self._db.transaction() as data:
+            data[name] = value
+
+
+settings = Settings(Path("config"))
+settings["theme"] = "dark"
+print(settings["theme"], settings["font_size"])  # dark 14
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+use serde::{Deserialize, Serialize};
+
+// What is not in the file has the value of `Default`.
+#[derive(Serialize, Deserialize, Debug)]
+#[serde(default)]
+struct Settings {
+    theme: String,
+    font_size: u8,
+}
+
+impl Default for Settings {
+    fn default() -> Self {
+        Self { theme: "light".into(), font_size: 14 }
+    }
+}
+
+fn main() -> Result<(), rufdb::Error> {
+    std::fs::write("settings.json", r#"{ "theme": "dark" }"#).unwrap();
+
+    let settings = rufdb::open("settings.json", Settings::default())?;
+    println!("{:?}", settings.data); // Settings { theme: "dark", font_size: 14 }
+    Ok(())
+}
+```
+
+</TabItem>
+</Tabs>
+
+## A small HTTP API
+
+One `db` for the whole server. Requests that come in at the same time are done one after the other, and with several processes on the same file it works too.
+
+```js title="server.js"
+import { createServer } from 'node:http'
+import { text } from 'node:stream/consumers'
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('db.json'), { notes: [] })
+await db.read()
+
+const server = createServer(async (request, response) => {
+  if (request.method === 'POST') {
+    const body = await text(request)
+    const note = await db.transaction(({ notes }) => {
+      const note = { id: (notes.at(-1)?.id ?? 0) + 1, text: body }
+      notes.push(note)
+      return note
+    })
+    response.writeHead(201).end(JSON.stringify(note))
+  } else {
+    response.end(JSON.stringify(db.data.notes))
+  }
+})
+server.listen(3000)
+```
+
+```sh
+curl localhost:3000 --data 'buy milk'
+curl localhost:3000
+```
+
+If more than one process changes the file, call `await db.read()` before you answer a `GET`, to see what the others have added.
+
+## A job queue
+
+One program puts jobs in, and any number of others take them out. Taking a job is a transaction, so no two get the same one.
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('jobs.json'), { waiting: [], failed: [] })
+
+const add = job => db.update(({ waiting }) => waiting.push(job))
+const take = () => db.transaction(({ waiting }) => waiting.shift())
+
+await add({ resize: 'cat.png' })
+await add({ resize: 'dog.png' })
+
+for (let job = await take(); job; job = await take()) {
+  try {
+    // The slow part is outside of the transaction. Nobody waits for it.
+    console.log(`resizing ${job.resize}`)
+  } catch {
+    await db.update(({ failed }) => failed.push(job))
+  }
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+import rufdb
+
+db = rufdb.open("jobs.json", {"waiting": [], "failed": []})
+
+
+def add(job):
+    with db.transaction() as data:
+        data["waiting"].append(job)
+
+
+def take():
+    with db.transaction() as data:
+        return data["waiting"].pop(0) if data["waiting"] else None
+
+
+add({"resize": "cat.png"})
+add({"resize": "dog.png"})
+
+while job := take():
+    # The slow part is outside of the transaction. Nobody waits for it.
+    print("resizing", job["resize"])
+```
+
+</TabItem>
+</Tabs>
+
+A program that is killed while it works on a job takes that job with it. If that matters, move jobs to a list of what is being done, and look through that when you start.
+
+## A cache that forgets
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('cache.json'), {})
+await db.read()
+
+async function cached(key, seconds, load) {
+  const hit = db.data[key]
+  if (hit && hit.expires > Date.now()) return hit.value
+
+  const value = await load()
+  await db.update(entries => {
+    entries[key] = { value, expires: Date.now() + seconds * 1000 }
+    // Throw out what is too old while we are here.
+    for (const [name, { expires }] of Object.entries(entries)) {
+      if (expires <= Date.now()) delete entries[name]
+    }
+  })
+  return value
+}
+
+const load = () => {
+  console.log('loading') // loading
+  return { degrees: 21 }
+}
+await cached('weather', 600, load)
+console.log(await cached('weather', 600, load)) // { degrees: 21 }
+```
+
+## A log with a limit
+
+Keep the last hundred entries, and drop what is older:
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('history.json'), [])
+
+const remember = event =>
+  db.update(history => {
+    history.push({ event, at: new Date().toISOString() })
+    if (history.length > 100) history.splice(0, history.length - 100)
+  })
+
+for (let i = 1; i <= 150; i++) await remember(`event ${i}`)
+
+console.log(db.data.length, db.data[0].event) // 100 event 51
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+from datetime import UTC, datetime
+
+import rufdb
+
+db = rufdb.open("history.json", [])
+
+
+def remember(event):
+    with db.transaction() as history:
+        history.append({"event": event, "at": datetime.now(UTC).isoformat()})
+        del history[:-100]
+
+
+for number in range(1, 151):
+    remember(f"event {number}")
+
+print(len(db.data), db.data[0]["event"])  # 100 event 51
+```
+
+</TabItem>
+</Tabs>
+
+## When the shape of the data changes
+
+Keep a version number in the file, and bring old files up to date when you open them. It is one transaction: if a step fails, the file is as it was, and if two copies of your program start at once, only the first one has anything to do.
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const steps = [
+  // Version 1: tags are lists.
+  data => {
+    for (const post of data.posts) post.tags = post.tags.split(',')
+  },
+  // Version 2: the author has a place of their own.
+  data => {
+    for (const post of data.posts) post.author = { name: post.author }
+  }
+]
+
+export async function openPosts(file) {
+  const db = new RufDB(file, { version: steps.length, posts: [] })
+  await db.update(data => {
+    for (const step of steps.slice(data.version ?? 0)) step(data)
+    data.version = steps.length
+  })
+  return db
+}
+
+// A file from long ago.
+const file = new JSONFile('posts.json')
+await file.write({ posts: [{ title: 'Hello', tags: 'a,b', author: 'Ada' }] })
+
+const db = await openPosts(file)
+console.log(db.data.posts[0].tags) // [ 'a', 'b' ]
+console.log(db.data.posts[0].author) // { name: 'Ada' }
+```
+
+## Backups
+
+Read it, and write it somewhere else. The copy is complete, whatever other programs do at that moment.
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFile } from 'rufdb'
+
+await new JSONFile('db.json').write({ posts: ['Hello'] })
+
+const today = new Date().toISOString().slice(0, 10)
+const data = await new JSONFile('db.json').read()
+await new JSONFile(`backups/${today}.json`).write(data)
+```
+
+</TabItem>
+<TabItem label="Shell">
+
+```sh
+mkdir -p backups
+rufdb db.json get > "backups/$(date +%F).json"
+```
+
+</TabItem>
+</Tabs>
+
+`cp db.json` works too, but can miss [the last second](/rufdb/docs/guides/safe-writes/#the-files-beside-yours) of a JavaScript program that is running.
+
+## Leave nothing behind
+
+When a JavaScript program ends by itself, `db.json` has everything, and the files beside it are gone. A signal ends it before it can do that. Nothing is lost then: the next program to open the file finds the changes. To tidy up all the same, close the database yourself:
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('db.json'), { visits: 0 })
+await db.update(data => data.visits++)
+
+for (const signal of ['SIGINT', 'SIGTERM']) {
+  process.once(signal, async () => {
+    await db.close()
+    process.exit()
+  })
+}
+```

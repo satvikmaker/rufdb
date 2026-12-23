@@ -24,7 +24,7 @@ pub trait StorageBackend {
 /// use std::collections::HashMap;
 ///
 /// use rufdb::adapters::{StorageBackend, WebStorage};
-/// use rufdb::{Error, LowSync};
+/// use rufdb::{Error, RufDBSync};
 ///
 /// #[derive(Default)]
 /// struct Map(RefCell<HashMap<String, String>>);
@@ -40,7 +40,7 @@ pub trait StorageBackend {
 /// }
 ///
 /// # fn main() -> Result<(), Error> {
-/// let mut db = LowSync::new(WebStorage::new("prefs", Map::default()), vec![1]);
+/// let mut db = RufDBSync::new(WebStorage::new("prefs", Map::default()), vec![1]);
 /// db.update(|v| v.push(2))?;
 /// assert_eq!(db.adapter.backend().get_item("prefs")?.unwrap(), "[1,2]");
 /// # Ok(())

@@ -1,9 +1,13 @@
 name: Comparison
 
-# Runs bench/ on a machine that is doing nothing else, for the numbers in the
-# README and on the website.
+# Tries out bench/ when it changes. Started by hand, it runs all rounds. The
+# published numbers come from a machine that does nothing else.
 on:
   workflow_dispatch:
+    inputs:
+      rounds:
+        description: Rounds, of about two minutes each
+        default: '9'
   pull_request:
     paths: ['bench/**', '.github/workflows/bench.yml']
 
@@ -19,16 +23,15 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      - run: rustup toolchain install stable --profile minimal --no-self-update && rustup default stable
-      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
-        with:
-          node-version: 24
-      - run: npm ci && npm run build
-        working-directory: bindings/node
-      - run: npm install && npm start -- comparison.json | tee "$GITHUB_STEP_SUMMARY"
-        working-directory: bench
-      # Goes to website/src/data/comparison.json.
+      - run: docker build -f bench/Dockerfile -t rufdb-bench .
+      - run: |
+          docker run --rm --network none --env ROUNDS --volume "$PWD/results:/results" rufdb-bench |
+            tee "$GITHUB_STEP_SUMMARY"
+        # With `pipefail`.
+        shell: bash
+        env:
+          ROUNDS: ${{ inputs.rounds || 1 }}
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: comparison
-          path: bench/comparison.json
+          path: results/comparison.json
