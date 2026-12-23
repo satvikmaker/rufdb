@@ -31,7 +31,7 @@ A change is safe as soon as `update` returns:
 
 | File | What it is | When it is there |
 |---|---|---|
-| `.db.json.lock` | The lock of [transactions](/rufdb/docs/guides/transactions/). Empty. | While a program changes the file. On Windows it stays |
+| `.db.json.lock` | The lock of [transactions](/rufdb/docs/guides/transactions/). Empty. | While a program changes the file. It can stay after that, on Windows and after transactions in Python and Rust |
 | `.db.json.journal` | Changes that are not in `db.json` yet | While a JavaScript program changes the file, and after it was killed |
 | `.db.json.….tmp` | The next `db.json` | While it is written |
 

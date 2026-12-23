@@ -128,7 +128,9 @@ fn transactions_do_not_lose_each_others_updates() {
         }
     });
     assert_eq!(rufdb::open(&path, 0).unwrap().data, 200);
-    assert_eq!(names(dir.path()), [".counter.json.lock", "counter.json"]);
+    // The lock file stays, and nothing else.
+    assert!(dir.path().join(".counter.json.lock").exists());
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 2);
 }
 
 #[test]
