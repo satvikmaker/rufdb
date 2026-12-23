@@ -132,7 +132,7 @@ All of them leave this in `db.json`:
 }
 ```
 
-## Query
+## Look things up
 
 There is no query language. The data is already in memory, so filter, sort and count it the way you would any other list.
 
@@ -202,8 +202,125 @@ rufdb db.json get | jq '.posts | map(select(.views > 100))'
 </TabItem>
 </Tabs>
 
+## Change it from several programs
+
+A cron job, a second server process, a script you run by hand: as soon as something else changes the file as well, make every change a [transaction](/rufdb/docs/guides/transactions/). It starts from what is in the file at that moment, and others wait until it is done.
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('stock.json'), { left: 10 })
+
+// Every update is a transaction already. This one also returns something.
+const left = await db.transaction(data => --data.left)
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+import rufdb
+
+db = rufdb.open("stock.json", {"left": 10})
+
+with db.transaction() as data:
+    data["left"] -= 1
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+# fn main() -> Result<(), rufdb::Error> {
+let mut db = rufdb::open("stock.json", 10_u32)?;
+
+let left = db.transaction(|left| {
+    *left -= 1;
+    Ok(*left)
+})?;
+# Ok(())
+# }
+```
+
+</TabItem>
+<TabItem label="Shell">
+
+```sh
+# Every command that changes the file is a transaction already.
+rufdb stock.json set left 9
+```
+
+</TabItem>
+</Tabs>
+
+## When something goes wrong
+
+A missing file is not an error: you get the default. A file that is not valid JSON is one, and rufdb never overwrites it by itself.
+
+<Tabs syncKey="language">
+<TabItem label="JavaScript">
+
+```js
+import { writeFile } from 'node:fs/promises'
+import { JSONFile, RufDB } from 'rufdb'
+
+await writeFile('db.json', '{ "posts": [')
+
+const db = new RufDB(new JSONFile('db.json'), { posts: [] })
+try {
+  await db.read()
+} catch (error) {
+  console.log(error.name) // SyntaxError
+}
+```
+
+</TabItem>
+<TabItem label="Python">
+
+```python
+import json
+from pathlib import Path
+
+import rufdb
+
+Path("db.json").write_text('{ "posts": [')
+
+try:
+    db = rufdb.open("db.json", {"posts": []})
+except json.JSONDecodeError as error:
+    print(error.__notes__)  # ['while reading db.json']
+```
+
+</TabItem>
+<TabItem label="Rust">
+
+```rust
+fn main() {
+    std::fs::write("db.json", "[1, 2").unwrap();
+
+    match rufdb::open("db.json", Vec::<u32>::new()) {
+        Ok(db) => println!("{:?}", db.data),
+        Err(rufdb::Error::Json { .. }) => println!("not valid JSON"), // not valid JSON
+        Err(error) => println!("{error}"),
+    }
+}
+```
+
+</TabItem>
+<TabItem label="Shell">
+
+```sh
+rufdb db.json get posts || echo "something is wrong with db.json"
+```
+
+</TabItem>
+</Tabs>
+
 ## Next
 
-- More than one program, or more than one copy of yours, changing the file? See [transactions](/rufdb/docs/guides/transactions/).
+- [Recipes](/rufdb/docs/guides/recipes/) are complete programs for common jobs: records with IDs, settings, a job queue, an HTTP API.
+- The [API reference](/rufdb/docs/reference/) has every function, with its parameters and errors.
 - Can't afford to lose the last change when the power goes? Turn on [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts).
-- Everything there is: [JavaScript](/rufdb/docs/reference/javascript/), [Python](/rufdb/docs/reference/python/), [Rust](/rufdb/docs/reference/rust/), [C](/rufdb/docs/reference/c/), [command line](/rufdb/docs/reference/cli/).

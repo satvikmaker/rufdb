@@ -12,7 +12,7 @@
 [![CI](https://img.shields.io/github/actions/workflow/status/satvikmaker/rufdb/ci.yml?branch=main&label=CI)](https://github.com/satvikmaker/rufdb/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT-black)](LICENSE)
 
-[Documentation](https://satvikmaker.github.io/rufdb/docs/) · [Quick start](https://satvikmaker.github.io/rufdb/docs/quick-start/) · [Coming from lowdb](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) · [Comparison](#how-it-compares) · [Roadmap](ROADMAP.md)
+[Documentation](https://satvikmaker.github.io/rufdb/docs/) · [Quick start](https://satvikmaker.github.io/rufdb/docs/quick-start/) · [Recipes](https://satvikmaker.github.io/rufdb/docs/guides/recipes/) · [API reference](https://satvikmaker.github.io/rufdb/docs/reference/) · [Coming from lowdb](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) · [Comparison](#how-it-compares)
 
 </div>
 
@@ -115,6 +115,8 @@ with db.transaction() as data:
 ```
 
 In JavaScript, every update is a transaction. The data in it is what is in the file at that moment, not what your program loaded earlier. More in the [guide](https://satvikmaker.github.io/rufdb/docs/guides/transactions/).
+
+The [recipes](https://satvikmaker.github.io/rufdb/docs/guides/recipes/) have complete programs for records with IDs, settings, a job queue, an HTTP API and more.
 
 ## How it compares
 

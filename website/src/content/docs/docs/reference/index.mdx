@@ -1,0 +1,53 @@
+---
+title: API overview
+description: Every function in every language, and the same few operations side by side.
+---
+
+import { CardGrid, LinkCard } from '@astrojs/starlight/components'
+
+<CardGrid>
+  <LinkCard title="JavaScript" href="/rufdb/docs/reference/javascript/" description="RufDB, RufDBSync, the adapters, and Low from lowdb 7. With TypeScript types." />
+  <LinkCard title="Python" href="/rufdb/docs/reference/python/" description="rufdb.open and the Database it returns. With type hints." />
+  <LinkCard title="Rust" href="/rufdb/docs/reference/rust/" description="open, open_async, the adapters, the traits and the error type." />
+  <LinkCard title="C" href="/rufdb/docs/reference/c/" description="Nine functions that work with JSON text, for C and everything that can call it." />
+  <LinkCard title="Command line" href="/rufdb/docs/reference/cli/" description="Read and edit a JSON file from a shell script." />
+</CardGrid>
+
+## Side by side
+
+| To | JavaScript | Python | Rust | Shell |
+|---|---|---|---|---|
+| Open | [`new RufDB(…)`](/rufdb/docs/reference/javascript/#new-rufdbadapter-defaultdata), then [`read()`](/rufdb/docs/reference/javascript/#dbread) | [`rufdb.open(…)`](/rufdb/docs/reference/python/#rufdbopenpath-default--durablefalse) | [`rufdb::open(…)`](/rufdb/docs/reference/rust/#rufdbopen) | [`init`](/rufdb/docs/reference/cli/#init) |
+| Look | [`db.data`](/rufdb/docs/reference/javascript/#dbdata) | [`db.data`](/rufdb/docs/reference/python/#dbdata) | [`db.data`](/rufdb/docs/reference/rust/#data) | [`get`](/rufdb/docs/reference/cli/#get) |
+| Change | [`db.update(…)`](/rufdb/docs/reference/javascript/#dbupdatefn) | [`db.update(…)`](/rufdb/docs/reference/python/#dbupdatechange) | [`db.update(…)`](/rufdb/docs/reference/rust/#update) | [`set`](/rufdb/docs/reference/cli/#set), [`delete`](/rufdb/docs/reference/cli/#delete) |
+| Change, with others | [`db.update(…)`](/rufdb/docs/reference/javascript/#dbupdatefn), [`db.transaction(…)`](/rufdb/docs/reference/javascript/#dbtransactionfn) | [`db.transaction()`](/rufdb/docs/reference/python/#dbtransaction) | [`db.transaction(…)`](/rufdb/docs/reference/rust/#transaction) | [`set`](/rufdb/docs/reference/cli/#set), [`patch`](/rufdb/docs/reference/cli/#patch) |
+| Store all | [`db.write()`](/rufdb/docs/reference/javascript/#dbwrite) | [`db.write()`](/rufdb/docs/reference/python/#dbwrite) | [`db.write()`](/rufdb/docs/reference/rust/#write) | |
+| Load again | [`db.read()`](/rufdb/docs/reference/javascript/#dbread) | [`db.read()`](/rufdb/docs/reference/python/#dbread) | [`db.read()`](/rufdb/docs/reference/rust/#read) | |
+| Power cuts | [`{ durable: true }`](/rufdb/docs/reference/javascript/#jsonfile) | [`durable=True`](/rufdb/docs/reference/python/#rufdbopenpath-default--durablefalse) | [`.durable()`](/rufdb/docs/reference/rust/#jsonfilesync-and-jsonfile) | |
+
+The [C library](/rufdb/docs/reference/c/) works with JSON text and has functions of its own: [`rufdb_open`](/rufdb/docs/reference/c/#rufdb_open), [`rufdb_get_data`](/rufdb/docs/reference/c/#rufdb_get_data) and, to change the file along with others, [`rufdb_patch`](/rufdb/docs/reference/c/#rufdb_patch).
+
+## The same everywhere
+
+- **A missing file is not an error.** The data is the default you gave, and the first write creates the file. Missing directories are created too.
+- **An error leaves the file as it was.** Whether your function failed, the data cannot be turned into JSON or the disk is full, the old contents are still there. The one exception is an error while [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts) waits for the disk.
+- **Every transaction sees the file as it is now**, and not as your program loaded it.
+- **Changes that are on their way to `db.json` are found.** Reading with rufdb, in any language, includes [what a JavaScript program has just changed](/rufdb/docs/guides/safe-writes/#how-a-small-change-is-written).
+
+## What differs
+
+`update` is the word to be careful with:
+
+| | What `update` starts from | What it writes | If your function fails |
+|---|---|---|---|
+| `RufDB` in JavaScript | What is in the file now | Only what changed | Nothing changes |
+| `Low` in JavaScript | What your program has in memory | The whole file | Nothing is written |
+| Python and Rust | What your program has in memory | The whole file | Nothing is written |
+
+If several programs change one file, use `transaction` in Python and Rust, and `RufDB` in JavaScript.
+
+## How to read these pages
+
+Every function has the same parts: its signature, a list of what goes in, what comes out and what can go wrong, and examples with different parameters.
+
+The examples are complete programs. Copy one into a file and run it. They are all run before a change to these pages is published, and what a comment says after a `print` or a `console.log` is what the program printed.

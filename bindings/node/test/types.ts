@@ -50,6 +50,18 @@ const anything: any = new RufDBSync<any>(new MemorySync(), {}).data.whatever.it.
 const nothing: unknown = new RufDBSync(new MemorySync<unknown>(), 1).data
 new LowSync(new JSONFileSync<Data>('db.json'), { posts: [] }).data.posts.push({ title: 'Hello', views: 0 })
 
+// Without a type on the adapter, it is that of the default.
+const typedDefault: Data = { posts: [] }
+await new RufDB(new JSONFile('db.json'), typedDefault).update(({ posts }) => posts.push({ title: 'Hello', views: 0 }))
+await new RufDB(new Memory(), { visits: 0 }).update(data => data.visits++)
+new RufDBSync(new JSONFileSync('db.json'), { visits: 0 }).update(data => data.visits++)
+new Low(new JSONFile('db.json'), { visits: 0 }).data.visits++
+new LowSync(new MemorySync(), { visits: 0 }).data.visits++
+// @ts-expect-error And not `any`.
+const wrong: string = new RufDB(new JSONFile('db.json'), { visits: 0 }).data.visits
+// @ts-expect-error The adapter has another type than the default.
+new RufDB(new JSONFile<{ visits: string }>('db.json'), { visits: 0 })
+
 const db = await JSONFilePreset<Data>('db.json', { posts: [] }, { durable: true })
 await db.update(({ posts }) => posts.push({ title: 'Hello', views: 0 }))
 const titles: string[] = db.data.posts.map(post => post.title)

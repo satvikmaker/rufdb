@@ -3,6 +3,8 @@ title: When to use it
 description: What rufdb is good at, what it is not, and what to use instead.
 ---
 
+import Matrix from '../../../components/Matrix.astro'
+
 ## Good fits
 
 - Settings and state of command-line tools and desktop apps
@@ -20,6 +22,10 @@ rufdb keeps all of the data in memory. Look elsewhere if you have
 - **users on several machines**: file locks do not work reliably over network filesystems.
 
 In Python, Rust and C, every change writes the whole file: [milliseconds](/rufdb/docs/project/comparison/) for 10,000 records. Stay below a few megabytes there, and a few writes per second. In JavaScript, a change takes microseconds whatever the size.
+
+## Side by side
+
+<Matrix />
 
 ## What to use instead
 

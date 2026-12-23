@@ -1,7 +1,12 @@
 // Runs every example in the documentation and the READMEs, each in an empty
-// directory: JavaScript and Python programs, Rust programs, and the output of
-// every `$ rufdb` command. Needs the npm package built, the Python package
-// installed for `python3` (or $PYTHON), and cargo.
+// directory: JavaScript, TypeScript, Python, Rust and C programs, and every
+// `$ rufdb` command. What they print has to be what the page says: the comment
+// after a `console.log`, `print`, `println!` or `puts`, or the lines below a command.
+// Signatures are not programs, and are in `ts`, `py`, `rs` and `c` blocks.
+//
+// `node website/check-examples.js python` checks only the pages with `python` in
+// their path. Needs Node.js 24, the npm package built, the Python package
+// installed for `python3` (or $PYTHON), cargo and a C compiler.
 
 import { execFileSync, spawnSync } from 'node:child_process'
 import fs from 'node:fs'
@@ -19,7 +24,7 @@ const pages = [
   ...fs
     .globSync('website/src/content/docs/**/*.mdx', { cwd: repository })
     .sort()
-]
+].filter(page => page.includes(process.argv[2] ?? ''))
 
 const examples = pages.flatMap(page => {
   const text = fs.readFileSync(path.join(repository, page), 'utf8')
@@ -44,22 +49,62 @@ function run(command, args, cwd, env = {}) {
   return spawnSync(command, args, { cwd, encoding: 'utf8', env: { ...process.env, NODE_ENV: '', ...env } })
 }
 
-// JavaScript and Python: one program per example.
-for (const { language, code, where } of examples) {
-  if (language === 'js' && /^import /m.test(code)) {
-    const directory = newDirectory()
-    fs.mkdirSync(path.join(directory, 'node_modules'))
-    fs.symlinkSync(path.join(repository, 'bindings/node'), path.join(directory, 'node_modules/rufdb'), 'junction')
-    fs.writeFileSync(path.join(directory, 'example.mjs'), code)
-    const { status, stdout, stderr } = run(process.execPath, ['example.mjs'], directory)
-    check(where, status === 0 && !/Assertion failed/.test(stderr), stdout + stderr)
+// What an example says that it prints, if it says so.
+const comments = {
+  js: /console\.log\(.*\) \/\/ (.+)$/gm,
+  python: /print\(.*\)  # (.+)$/gm,
+  rust: /println!\(.*\); \/\/ (.+)$/gm,
+  c: /(?:puts|printf)\(.*\); \/\/ (.+)$/gm
+}
+function checkProgram({ language, code, where }, { status, stdout, stderr, error }) {
+  if (error) return check(where, false, `did not run: ${error.message}`)
+  const expected = [...code.matchAll(comments[language === 'ts' ? 'js' : language])].map(match => match[1])
+  const isRight = expected.length === 0 || stdout.trimEnd() === expected.join('\n')
+  check(where, status === 0 && isRight && !/Assertion failed/.test(stderr), stdout + stderr)
+}
+
+// JavaScript, TypeScript and Python: one program per example.
+const node = path.join(repository, 'bindings/node')
+const newProject = () => {
+  const directory = newDirectory()
+  fs.mkdirSync(path.join(directory, 'node_modules'))
+  fs.symlinkSync(node, path.join(directory, 'node_modules/rufdb'), 'junction')
+  return directory
+}
+const isProgram = ({ code }) => /^import /m.test(code)
+for (const example of examples) {
+  const { language, code } = example
+  if ((language === 'js' || language === 'ts') && isProgram(example)) {
+    const directory = newProject()
+    const file = language === 'js' ? 'example.mjs' : 'example.mts'
+    // A server would never end.
+    fs.writeFileSync(path.join(directory, file), code.replace(/\.listen\(\d+\)/, '.listen(0).unref()'))
+    checkProgram(example, run(process.execPath, [file], directory))
   }
   if (language === 'python') {
     const directory = newDirectory()
     fs.writeFileSync(path.join(directory, 'example.py'), code)
-    const { status, stdout, stderr } = run(python, ['example.py'], directory)
-    check(where, status === 0, stdout + stderr)
+    checkProgram(example, run(python, ['example.py'], directory))
   }
+}
+
+// Node.js only takes the types out. They have to be right as well.
+const typed = examples.filter(example => example.language === 'ts' && isProgram(example))
+if (typed.length > 0) {
+  const directory = newProject()
+  typed.forEach(({ code }, i) => fs.writeFileSync(path.join(directory, `example${i}.mts`), code))
+  const { status, stdout, stderr } = run(
+    process.execPath,
+    [
+      path.join(node, 'node_modules/typescript/bin/tsc'),
+      ...['--noEmit', '--strict', '--module', 'nodenext', '--target', 'es2023', '--lib', 'esnext'],
+      ...['--typeRoots', path.join(node, 'node_modules/@types'), '--types', 'node'],
+      ...typed.map((_, i) => `example${i}.mts`)
+    ],
+    directory
+  )
+  const where = (_, i) => `the types in ${typed[i].where}`
+  check('types', status === 0, stdout.replace(/^example(\d+)\.mts/gm, where) + stderr)
 }
 
 // Rust: all of them as the binaries of one crate, which is much faster.
@@ -85,12 +130,27 @@ rust.forEach(({ code }, i) => {
   fs.writeFileSync(path.join(crate, `src/bin/example${i}.rs`), `#![allow(unused, dead_code)]\n${visible}`)
 })
 const build = run('cargo', ['build', '--quiet', '--bins', '--keep-going'], crate)
-if (build.status !== 0) console.error(build.stderr)
+if (rust.length > 0 && build.status !== 0) console.error(build.stderr)
 const target = process.env.CARGO_TARGET_DIR ?? path.join(crate, 'target')
-rust.forEach(({ where }, i) => {
-  const { status, stdout, stderr, error } = run(path.join(target, `debug/example${i}`), [], newDirectory())
-  check(where, status === 0, error ? `did not compile: ${error.message}` : stdout + stderr)
+rust.forEach((example, i) => {
+  checkProgram(example, run(path.join(target, `debug/example${i}`), [], newDirectory()))
 })
+
+// C: against a library that is built for this.
+const c = examples.filter(({ language, code }) => language === 'c' && /^int main/m.test(code))
+if (c.length > 0) {
+  const library = ['rustc', '--quiet', '--lib', '--features', 'ffi', '--crate-type', 'staticlib', '--', '--print', 'native-static-libs']
+  const built = run('cargo', library, repository)
+  const needs = built.stderr.match(/native-static-libs: (.*)/)?.[1].split(' ') ?? []
+  const directory = path.join(process.env.CARGO_TARGET_DIR ?? path.join(repository, 'target'), 'debug')
+  for (const example of c) {
+    const project = newDirectory()
+    fs.writeFileSync(path.join(project, 'example.c'), example.code)
+    const strict = ['-Wall', '-Wextra', '-Werror', `-I${path.join(repository, 'include')}`]
+    const compiled = run('cc', [...strict, 'example.c', path.join(directory, 'librufdb.a'), ...needs, '-o', 'example'], project)
+    checkProgram(example, compiled.status === 0 ? run('./example', [], project) : compiled)
+  }
+}
 
 // The command line: the examples of a page share a directory, and each command
 // has to print what the page says.

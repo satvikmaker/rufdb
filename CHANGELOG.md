@@ -23,6 +23,7 @@ Compared to 2.0, with 10,000 records:
 
 ### Fixed
 
+- TypeScript: `new RufDB(new JSONFile('db.json'), { visits: 0 })` compiles without a type argument, and the data has the type of the default. So does `Low`.
 - Python: a process that is forked during a transaction no longer keeps the lock after it. Processes that are forked from one no longer use the same names for their temporary files, which made writes fail.
 
 ### Changed

@@ -41,6 +41,8 @@ export type DeepReadonly<T> = T extends (...args: never) => unknown
  */
 export class RufDB<T = unknown> {
   adapter: Adapter<T>
+  /** With an adapter that has no type of its own, the data has that of `defaultData`. */
+  constructor(adapter: Adapter<null> | Adapter<unknown>, defaultData: T)
   constructor(adapter: Adapter<T>, defaultData: T)
   /**
    * The data as of the last `read`, `update` or `transaction`. Change it in one
@@ -74,6 +76,8 @@ export class RufDB<T = unknown> {
 /** The synchronous counterpart of {@link RufDB}. */
 export class RufDBSync<T = unknown> {
   adapter: SyncAdapter<T>
+  /** With an adapter that has no type of its own, the data has that of `defaultData`. */
+  constructor(adapter: SyncAdapter<null> | SyncAdapter<unknown>, defaultData: T)
   constructor(adapter: SyncAdapter<T>, defaultData: T)
   /**
    * The data as of the last `read`, `update` or `transaction`. Change it in one
@@ -111,6 +115,8 @@ export class RufDBSync<T = unknown> {
 export class Low<T = unknown> {
   adapter: Adapter<T>
   data: T
+  /** With an adapter that has no type of its own, the data has that of `defaultData`. */
+  constructor(adapter: Adapter<null> | Adapter<unknown>, defaultData: T)
   constructor(adapter: Adapter<T>, defaultData: T)
   /** Load the stored data. Keeps the current data if nothing is stored yet. */
   read(): Promise<void>
@@ -129,6 +135,8 @@ export class Low<T = unknown> {
 export class LowSync<T = unknown> {
   adapter: SyncAdapter<T>
   data: T
+  /** With an adapter that has no type of its own, the data has that of `defaultData`. */
+  constructor(adapter: SyncAdapter<null> | SyncAdapter<unknown>, defaultData: T)
   constructor(adapter: SyncAdapter<T>, defaultData: T)
   /** Load the stored data. Keeps the current data if nothing is stored yet. */
   read(): void

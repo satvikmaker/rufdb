@@ -1,7 +1,11 @@
 ---
 title: C
-description: The rufdb C library.
+description: The rufdb C library, with the signature, parameters and errors of every function, and examples.
 ---
+
+import Param from '../../../../components/api/Param.astro'
+import Returns from '../../../../components/api/Returns.astro'
+import Spec from '../../../../components/api/Spec.astro'
 
 The C library works with JSON text. Use it from C and C++, or from any language that can call a C library.
 
@@ -15,25 +19,45 @@ cargo rustc --release --lib --features ffi --crate-type cdylib
 
 That makes `target/release/librufdb.so`, `librufdb.dylib` or `rufdb.dll`. Use `--crate-type staticlib` for a static library. The header is `include/rufdb.h`.
 
-## Use
+```sh
+cc example.c -Iinclude -Ltarget/release -lrufdb -o example
+```
+
+## At a glance
+
+| Function | |
+|---|---|
+| [`rufdb_open`](#rufdb_open) | Load a file, or start from a default |
+| [`rufdb_close`](#rufdb_close) | Release the database |
+| [`rufdb_patch`](#rufdb_patch) | Change the file, as one transaction |
+| [`rufdb_get_data`](#rufdb_get_data) | The data as JSON |
+| [`rufdb_free_string`](#rufdb_free_string) | Release that JSON |
+| [`rufdb_set_data`](#rufdb_set_data) | Replace the data in memory |
+| [`rufdb_write`](#rufdb_write) | Write the data to the file |
+| [`rufdb_read`](#rufdb_read) | Load the file again |
+| [`rufdb_last_error`](#rufdb_last_error) | Why the last call failed |
+
+## A whole program
 
 ```c title="example.c"
 #include <stdio.h>
 
 #include "rufdb.h"
 
+static int fail(rufdb_db *db) {
+    fprintf(stderr, "%s\n", rufdb_last_error());
+    rufdb_close(db);
+    return 1;
+}
+
 int main(void) {
     rufdb_db *db = rufdb_open("db.json", "{\"posts\": []}");
-    if (!db) {
-        fprintf(stderr, "%s\n", rufdb_last_error());
-        return 1;
-    }
+    if (!db) return fail(db);
 
-    if (rufdb_patch(db, "{\"theme\": \"dark\"}") != RUFDB_OK) {
-        fprintf(stderr, "%s\n", rufdb_last_error());
-    }
+    if (rufdb_patch(db, "{\"theme\": \"dark\"}") != RUFDB_OK) return fail(db);
 
     char *json = rufdb_get_data(db);
+    if (!json) return fail(db);
     puts(json);
     rufdb_free_string(json);
 
@@ -42,30 +66,183 @@ int main(void) {
 }
 ```
 
-```sh
-cc example.c -Iinclude -Ltarget/release -lrufdb -o example
+It prints what is now in `db.json`:
+
+```json
+{
+  "posts": [],
+  "theme": "dark"
+}
 ```
 
 ## Functions
 
-| Function | |
-|---|---|
-| `rufdb_open(path, default_json)` | Load a file, or start from the default if there is none. `NULL` on failure. |
-| `rufdb_close(db)` | Release the database. |
-| `rufdb_patch(db, patch_json)` | Load the file, apply a [JSON Merge Patch](https://datatracker.ietf.org/doc/html/rfc7396) and write it, as one [transaction](/rufdb/docs/guides/transactions/). |
-| `rufdb_get_data(db)` | The data as JSON. Release it with `rufdb_free_string`. `NULL` on failure. |
-| `rufdb_set_data(db, json)` | Replace the data in memory. |
-| `rufdb_write(db)` | Write the data to the file. |
-| `rufdb_read(db)` | Load the file again. |
-| `rufdb_free_string(string)` | Release a string from `rufdb_get_data`. |
-| `rufdb_last_error()` | Why the last call on this thread failed, or `NULL` if it did not. Do not free it. |
+### `rufdb_open`
 
-In a merge patch, `null` deletes a key, objects are merged, and everything else, arrays included, replaces what was there.
+```c
+rufdb_db *rufdb_open(const char *path, const char *default_json);
+```
+
+Loads a JSON file. If there is none, the data is the default, and the first write creates the file.
+
+<Spec>
+  <Param name="path" type="const char *">The file.</Param>
+  <Param name="default_json" type="const char *">What the data is if there is no file yet, as JSON text, such as `"{}"`. It has to be valid JSON even if the file exists.</Param>
+  <Returns type="rufdb_db *">The database, to be released with [`rufdb_close`](#rufdb_close). `NULL` if the file cannot be read, or one of the two is not valid JSON.</Returns>
+</Spec>
+
+### `rufdb_close`
+
+```c
+void rufdb_close(rufdb_db *db);
+```
+
+Releases the database. Changes that were not written are lost. `NULL` is ignored.
+
+### `rufdb_patch`
+
+```c
+int32_t rufdb_patch(rufdb_db *db, const char *patch_json);
+```
+
+Loads the file, applies a [JSON Merge Patch](https://datatracker.ietf.org/doc/html/rfc7396) and writes it, as one [transaction](/rufdb/docs/guides/transactions/). Several processes can do this at once. It is the function to change a file with.
+
+<Spec>
+  <Param name="db" type="rufdb_db *">The database. Its data is what is in the file afterwards.</Param>
+  <Param name="patch_json" type="const char *">
+    The change. A `null` deletes that key, objects are merged, and everything else, arrays included, replaces what was there.
+  </Param>
+  <Returns type="int32_t">`RUFDB_OK`, or an [error](#errors). Neither the file nor the data in memory changes then.</Returns>
+</Spec>
+
+| Data | Patch | Result |
+|---|---|---|
+| `{"theme": "light"}` | `{"theme": "dark"}` | `{"theme": "dark"}` |
+| `{"user": {"name": "Ada", "age": 36}}` | `{"user": {"age": 37}}` | `{"user": {"name": "Ada", "age": 37}}` |
+| `{"theme": "dark", "draft": true}` | `{"draft": null}` | `{"theme": "dark"}` |
+| `{"tags": ["a", "b"]}` | `{"tags": ["c"]}` | `{"tags": ["c"]}` |
+
+### `rufdb_get_data`
+
+```c
+char *rufdb_get_data(const rufdb_db *db);
+```
+
+The data in memory, as JSON that is indented by two spaces.
+
+<Spec>
+  <Param name="db" type="const rufdb_db *">The database.</Param>
+  <Returns type="char *">The text, to be released with [`rufdb_free_string`](#rufdb_free_string). `NULL` on failure. Copy it if you want to edit it.</Returns>
+</Spec>
+
+### `rufdb_free_string`
+
+```c
+void rufdb_free_string(char *string);
+```
+
+Releases a string from `rufdb_get_data`. Its length has to be the same as when you got it. `NULL` is ignored.
+
+### `rufdb_set_data`
+
+```c
+int32_t rufdb_set_data(rufdb_db *db, const char *json);
+```
+
+Replaces the data in memory. Call [`rufdb_write`](#rufdb_write) to store it.
+
+<Spec>
+  <Param name="db" type="rufdb_db *">The database.</Param>
+  <Param name="json" type="const char *">The new data, all of it.</Param>
+  <Returns type="int32_t">`RUFDB_OK`, or an [error](#errors). The data stays as it was then.</Returns>
+</Spec>
+
+### `rufdb_write`
+
+```c
+int32_t rufdb_write(const rufdb_db *db);
+```
+
+Writes the data in memory to the file, in place of what is there. It does not look at what others have changed in the meantime.
+
+<Spec>
+  <Param name="db" type="const rufdb_db *">The database.</Param>
+  <Returns type="int32_t">`RUFDB_OK`, or an [error](#errors). The old file is still there then.</Returns>
+</Spec>
+
+```c title="Replace everything"
+#include <stdio.h>
+
+#include "rufdb.h"
+
+int main(void) {
+    rufdb_db *db = rufdb_open("numbers.json", "[]");
+
+    if (rufdb_set_data(db, "[1, 2, 3]") != RUFDB_OK || rufdb_write(db) != RUFDB_OK) {
+        fprintf(stderr, "%s\n", rufdb_last_error());
+        return 1;
+    }
+
+    rufdb_close(db);
+    return 0;
+}
+```
+
+### `rufdb_read`
+
+```c
+int32_t rufdb_read(rufdb_db *db);
+```
+
+Loads the file again, to see what other programs have changed. Changes that were not written are lost. If there is no file yet, the data stays as it is.
+
+<Spec>
+  <Param name="db" type="rufdb_db *">The database.</Param>
+  <Returns type="int32_t">`RUFDB_OK`, or an [error](#errors). The data stays as it was then.</Returns>
+</Spec>
+
+### `rufdb_last_error`
+
+```c
+const char *rufdb_last_error(void);
+```
+
+Why the last call on this thread failed.
+
+<Spec>
+  <Returns type="const char *">
+    A message, or `NULL` if the call succeeded. It is valid until the next call on this thread. Do not free it. `rufdb_close` and `rufdb_free_string` cannot fail, and leave it as it is.
+  </Returns>
+</Spec>
+
+```c title="Say what went wrong"
+#include <stdio.h>
+
+#include "rufdb.h"
+
+int main(void) {
+    rufdb_db *db = rufdb_open("db.json", "{}");
+
+    int32_t status = rufdb_patch(db, "{\"theme\": dark}");
+    printf("%d\n", status == RUFDB_INVALID_JSON); // 1
+    puts(rufdb_last_error()); // invalid JSON: expected value at line 1 column 11
+
+    rufdb_close(db);
+    return 0;
+}
+```
+
+## Errors
+
+| Value | | Meaning |
+|---|---|---|
+| `RUFDB_OK` | 0 | It worked |
+| `RUFDB_NULL_ARGUMENT` | -1 | An argument is `NULL` |
+| `RUFDB_INVALID_UTF8` | -2 | A text is not UTF-8 |
+| `RUFDB_INVALID_JSON` | -3 | A text or the file is not JSON, or has more than 127 levels of nesting |
+| `RUFDB_IO` | -4 | The file cannot be read, written or locked |
 
 ## Rules
 
 - Text is UTF-8 and ends with a NUL.
-- Functions that return `int32_t` return `RUFDB_OK`, which is 0, or a negative error.
 - Use a `rufdb_db` from one thread at a time. Open the file once per thread if you need it in several.
-- Release a string from `rufdb_get_data` with its length unchanged. Copy it if you want to edit it.
-- `rufdb_free_string(NULL)` and `rufdb_close(NULL)` do nothing.

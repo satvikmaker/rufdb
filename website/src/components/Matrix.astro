@@ -1,0 +1,92 @@
+---
+// What each way of keeping data in a file can and cannot do. The rows that rufdb
+// loses belong here as much as the others.
+const columns = ['rufdb', 'writeFile', 'lowdb 7', 'lowdb 8', 'SQLite']
+const rows: [question: string, ...answers: (boolean | string)[]][] = [
+  ['The file is plain JSON', true, true, true, 'One JSON text per line', false],
+  ['A crash leaves a whole file', true, false, true, true, true],
+  ['Several programs can change it', true, false, false, false, true],
+  ['A small change is a small write', 'In JavaScript', false, false, true, true],
+  ['Can survive a power cut', true, false, false, false, true],
+  ['You look things up with', 'Your language', 'Your language', 'Your language', 'Your language', 'SQL'],
+  ['Works from', 'JavaScript, Python, Rust, C, shell', 'Any language', 'JavaScript', 'JavaScript', 'Nearly any language'],
+  ['More data than memory', false, false, false, false, true],
+  ['Runs without compiled code', false, true, true, true, false]
+]
+---
+
+<div class="matrix">
+  <table>
+    <thead>
+      <tr>
+        <td></td>
+        {columns.map(name => <th scope="col">{name === 'writeFile' ? <code>writeFile</code> : name}</th>)}
+      </tr>
+    </thead>
+    <tbody>
+      {
+        rows.map(([question, ...answers]) => (
+          <tr>
+            <th scope="row">{question}</th>
+            {answers.map(answer => (
+              <td class:list={{ no: answer === false }}>
+                {answer === true ? 'Yes' : answer === false ? 'No' : answer}
+              </td>
+            ))}
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>
+
+<style>
+  .matrix {
+    overflow-x: auto;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+  }
+  table {
+    display: table;
+    width: 100%;
+    min-width: 46rem;
+    margin: 0;
+    border: 0;
+    border-collapse: collapse;
+    font-size: 0.9rem;
+    line-height: 1.45;
+  }
+  th,
+  td {
+    width: 15%;
+    padding: 0.65rem 0.9rem;
+    border: 0;
+    border-block-start: 1px solid var(--line);
+    background: none;
+    text-align: start;
+    vertical-align: top;
+    font-weight: 400;
+  }
+  thead > tr > * {
+    border-block-start: 0;
+    font-weight: 650;
+    color: var(--sl-color-white);
+  }
+  tr > :first-child {
+    width: 25%;
+    color: var(--sl-color-white);
+  }
+  tr > :nth-child(2) {
+    background: var(--written);
+    color: var(--sl-color-white);
+    font-weight: 600;
+  }
+  .no {
+    color: var(--muted);
+  }
+  code {
+    padding: 0;
+    background: none;
+    font-size: 0.92em;
+  }
+</style>

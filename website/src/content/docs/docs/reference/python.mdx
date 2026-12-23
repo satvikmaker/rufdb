@@ -1,7 +1,13 @@
 ---
 title: Python
-description: Everything in the rufdb Python package.
+description: Everything in the rufdb Python package, with signatures, parameters, exceptions and examples.
 ---
+
+import { TabItem, Tabs } from '@astrojs/starlight/components'
+import Param from '../../../../components/api/Param.astro'
+import Returns from '../../../../components/api/Returns.astro'
+import Spec from '../../../../components/api/Spec.astro'
+import Throws from '../../../../components/api/Throws.astro'
 
 ```sh
 pip install rufdb
@@ -9,9 +15,91 @@ pip install rufdb
 
 For CPython 3.11 or newer, on Linux (glibc and musl), macOS and Windows, on x86-64 and ARM64. The package has no dependencies, and includes type hints.
 
+## At a glance
+
+| | |
+|---|---|
+| [`rufdb.open(path, default, *, durable=False)`](#rufdbopenpath-default--durablefalse) | Open a JSON file |
+| [`db.data`](#dbdata) | The data, as ordinary dicts and lists |
+| [`db.write()`](#dbwrite) | Store it |
+| [`db.update(change)`](#dbupdatechange) | Change it and store it, in one line |
+| [`db.transaction()`](#dbtransaction) | Change what is in the file now, while others wait |
+| [`db.read()`](#dbread) | Load the file again |
+
+Every write replaces the whole file, in one step. The data is an ordinary dict, and rufdb cannot see what changes in it, as it can [in JavaScript](/rufdb/docs/reference/javascript/#dbupdatefn).
+
 ## `rufdb.open(path, default, *, durable=False)`
 
-Opens a JSON file, and returns a [`Database`](#database). If the file does not exist, `db.data` is `default`, and the first write creates it.
+```py
+def open(
+    path: str | PathLike[str],
+    default: T,
+    *,
+    durable: bool = False,
+) -> Database[T]
+```
+
+Opens a JSON file and reads it. If the file does not exist, `db.data` is `default`, and the first write creates the file.
+
+<Spec>
+  <Param name="path" type="str | PathLike[str]">
+    The file: a string or a `pathlib.Path`. A relative path starts at the current directory of the program. Directories that do not exist are created by the first write.
+  </Param>
+  <Param name="default" type="T">
+    What the data is if there is no file yet. Anything that `json.dumps` takes: usually a dict, but a list, a string, a number or `None` will do. It is not copied, so give it a new object each time.
+  </Param>
+  <Param name="durable" type="bool" default="False">
+    Wait until every write is on the disk, so that it [survives a power cut](/rufdb/docs/guides/safe-writes/#power-cuts). It can only be given by name.
+  </Param>
+  <Returns type="Database[T]">The [database](#database). Its data has the type of `default`.</Returns>
+  <Throws kind="Raises" type="json.JSONDecodeError">The file is not valid JSON. It is a `ValueError`, and has a note that names the file.</Throws>
+  <Throws kind="Raises" type="OSError">The file cannot be read. It is a `PermissionError`, an `IsADirectoryError` or another subclass, with `errno` and `filename`.</Throws>
+</Spec>
+
+<Tabs>
+<TabItem label="Basic">
+
+```python
+import rufdb
+
+db = rufdb.open("db.json", {"posts": []})
+db.data["posts"].append("Hello")
+db.write()
+
+print(rufdb.open("db.json", {}).data)  # {'posts': ['Hello']}
+```
+
+</TabItem>
+<TabItem label="A Path">
+
+```python
+from pathlib import Path
+
+import rufdb
+
+# In the user's home directory, or wherever you keep such things.
+path = Path("config") / "my-app" / "settings.json"
+db = rufdb.open(path, {"theme": "light"})
+db.write()
+
+print(path.exists())  # True
+```
+
+</TabItem>
+<TabItem label="Durable">
+
+```python
+import rufdb
+
+db = rufdb.open("orders.json", {"orders": []}, durable=True)
+db.data["orders"].append({"id": 1, "total": 40})
+
+# When this returns, the order is on the disk.
+db.write()
+```
+
+</TabItem>
+<TabItem label="Typed">
 
 ```python
 from typing import TypedDict
@@ -19,33 +107,120 @@ from typing import TypedDict
 import rufdb
 
 
+class Post(TypedDict):
+    title: str
+    views: int
+
+
 class Data(TypedDict):
-    posts: list[str]
+    posts: list[Post]
 
 
 empty: Data = {"posts": []}
 db = rufdb.open("db.json", empty)
+
+# mypy and your editor know what is in it.
+db.data["posts"].append({"title": "Hello", "views": 0})
 ```
 
-`path` is a string or a `pathlib.Path`. `durable` makes writes [survive a power cut](/rufdb/docs/guides/safe-writes/#power-cuts).
+</TabItem>
+<TabItem label="A list">
+
+```python
+import rufdb
+
+todo = rufdb.open("todo.json", [])
+todo.data.append("buy milk")
+todo.write()
+```
+
+</TabItem>
+</Tabs>
 
 ## `Database`
 
+What [`open`](#rufdbopenpath-default--durablefalse) returns. `rufdb.Database(path, default, durable=False)` does the same, and the class is there for type hints:
+
+```python
+import rufdb
+
+
+def add_post(db: rufdb.Database[dict], title: str) -> None:
+    with db.transaction() as data:
+        data["posts"].append({"title": title})
+
+
+db = rufdb.open("db.json", {"posts": []})
+add_post(db, "Hello")
+print(db.data["posts"])  # [{'title': 'Hello'}]
+```
+
 ### `db.data`
+
+```py
+data: T
+```
 
 The data, made of ordinary dicts, lists, strings, numbers, booleans and `None`. Read it and change it, or assign something new. Nothing is stored until you call one of the methods below.
 
-### `db.read()`
+```python
+import rufdb
 
-Loads the file into `db.data`, in place of what was there. If there is no file yet, `db.data` stays as it is.
+db = rufdb.open("db.json", {
+    "posts": [
+        {"title": "Hello", "views": 3},
+        {"title": "Popular", "views": 900},
+    ]
+})
+posts = db.data["posts"]
+
+print(next(post for post in posts if post["title"] == "Hello"))  # {'title': 'Hello', 'views': 3}
+print([post["title"] for post in posts if post["views"] > 100])  # ['Popular']
+print(sum(post["views"] for post in posts))  # 903
+```
 
 ### `db.write()`
 
-Writes `db.data` to the file.
+```py
+def write(self) -> None
+```
+
+Writes `db.data` to the file, in place of what is there. A program that reads the file at that moment gets all of the old contents or all of the new. It does not look at what others have changed in the meantime, and overwrites it.
+
+<Spec>
+  <Throws kind="Raises" type="TypeError">The data has something that JSON does not, such as a `datetime` or a `set`. The file stays as it was.</Throws>
+  <Throws kind="Raises" type="ValueError">The data has a `nan` or an infinity, or contains itself. The file stays as it was.</Throws>
+  <Throws kind="Raises" type="OSError">The file cannot be written.</Throws>
+</Spec>
+
+```python title="Make many changes, and write once"
+import rufdb
+
+db = rufdb.open("db.json", {"posts": []})
+
+for number in range(1000):
+    db.data["posts"].append({"id": number})
+db.write()
+
+print(len(db.data["posts"]))  # 1000
+```
 
 ### `db.update(change)`
 
-Calls `change(db.data)`, then `db.write()`. It stores what your program has in memory. If others change the file too, use a transaction.
+```py
+def update(self, change: Callable[[T], object]) -> None
+```
+
+Calls `change(db.data)`, then [`db.write()`](#dbwrite). It stores what your program has in memory. If other programs change the file too, use a [transaction](#dbtransaction).
+
+<Spec>
+  <Param name="change" type="Callable[[T], object]">A function that changes the data it is given. What it returns is ignored.</Param>
+  <Throws kind="Raises" type="What change raises">Nothing is written then. What `change` did to `db.data` until then stays there.</Throws>
+  <Throws kind="Raises" type="The same as write">The change stays in `db.data`, and the file as it was.</Throws>
+</Spec>
+
+<Tabs>
+<TabItem label="A lambda">
 
 ```python
 import rufdb
@@ -54,21 +229,137 @@ db = rufdb.open("db.json", {"posts": []})
 db.update(lambda data: data["posts"].append("Hello"))
 ```
 
+</TabItem>
+<TabItem label="A function">
+
+```python
+import rufdb
+
+db = rufdb.open("db.json", {"posts": ["Hello"], "drafts": ["Soon"]})
+
+
+def publish_drafts(data):
+    data["posts"] += data["drafts"]
+    data["drafts"].clear()
+
+
+db.update(publish_drafts)
+print(db.data)  # {'posts': ['Hello', 'Soon'], 'drafts': []}
+```
+
+</TabItem>
+</Tabs>
+
 ### `db.transaction()`
 
-A context manager that reads, changes and writes in one step. The block gets the data as it is in the file now. If the block raises, or the write fails, nothing changes. See [Transactions](/rufdb/docs/guides/transactions/).
+```py
+def transaction(self) -> ContextManager[T]
+```
+
+Reads the file, lets you change the data, and writes it, all in one step. While the block runs, every other [transaction](/rufdb/docs/guides/transactions/) on the file waits, in this program and in others, in any language.
+
+<Spec>
+  <Returns type="ContextManager[T]">
+    Gives the block the data as it is in the file **now**, or a copy of `db.data` if there is no file yet. When the block ends, that is written, and becomes `db.data`.
+  </Returns>
+  <Throws kind="Raises" type="What the block raises">Nothing changes then: not the file, and not `db.data`.</Throws>
+  <Throws kind="Raises" type="The same as read and write">Nothing changes either.</Throws>
+</Spec>
+
+<Tabs>
+<TabItem label="Count">
 
 ```python
 import rufdb
 
 db = rufdb.open("db.json", {"visits": 0})
+
 with db.transaction() as data:
     data["visits"] += 1
+
+print(db.data)  # {'visits': 1}
 ```
 
-Change `data` in the block; assigning to the name has no effect. Do not write to the same file in it through another `Database`: that waits for the block to end, forever.
+</TabItem>
+<TabItem label="Give up">
 
-Every write replaces the whole file. The data is an ordinary dict, and rufdb cannot see what changes in it, as it can [in JavaScript](/rufdb/docs/reference/javascript/#dbupdatefn).
+```python
+import rufdb
+
+db = rufdb.open("stock.json", {"left": 0})
+
+try:
+    with db.transaction() as data:
+        data["left"] -= 1
+        if data["left"] < 0:
+            raise ValueError("sold out")
+except ValueError as error:
+    print(error)  # sold out
+
+print(db.data)  # {'left': 0}
+```
+
+</TabItem>
+<TabItem label="Take a job">
+
+```python
+import rufdb
+
+
+def take_job(db):
+    with db.transaction() as data:
+        return data["waiting"].pop(0) if data["waiting"] else None
+
+
+# Any number of processes can do this. No two get the same job.
+db = rufdb.open("jobs.json", {"waiting": ["resize", "send"]})
+print(take_job(db))  # resize
+print(take_job(db))  # send
+print(take_job(db))  # None
+```
+
+</TabItem>
+</Tabs>
+
+Change `data` in the block. Assigning to the name has no effect, so for data that is a number or a string, use a dict around it. Do not write to the same file in the block through another `Database`: that waits for the block to end, forever.
+
+### `db.read()`
+
+```py
+def read(self) -> None
+```
+
+Loads the file into `db.data`, in place of what was there. If there is no file yet, `db.data` stays as it is. [`open`](#rufdbopenpath-default--durablefalse) has done this once already. Do it again to see what other programs have changed since.
+
+<Spec>
+  <Throws kind="Raises" type="The same as open">`db.data` stays as it was.</Throws>
+</Spec>
+
+```python
+import rufdb
+
+mine = rufdb.open("db.json", {"visits": 0})
+theirs = rufdb.open("db.json", {"visits": 0})
+
+theirs.data["visits"] = 5
+theirs.write()
+
+print(mine.data)  # {'visits': 0}
+mine.read()
+print(mine.data)  # {'visits': 5}
+```
+
+## What JSON does to your data
+
+| In Python | In the file | When it is read again |
+|---|---|---|
+| `dict`, `list`, `str`, `int`, `float`, `bool`, `None` | The same | The same |
+| `tuple` | An array | A `list` |
+| A dict key that is a number | A string: `{1: "a"}` becomes `{"1": "a"}` | A `str` |
+| `datetime`, `set`, `Decimal`, a class of your own | A `TypeError` | |
+| `nan`, `inf` | A `ValueError` | |
+
+Turn the last ones into something simple yourself, such as `when.isoformat()` or `sorted(tags)`.
 
 ## Errors
 
@@ -81,9 +372,42 @@ Every write replaces the whole file. The data is an ordinary dict, and rufdb can
 
 A missing file is not an error.
 
+```python title="Tell them apart"
+import json
+from pathlib import Path
+
+import rufdb
+
+Path("db.json").write_text('{"posts": [')
+
+try:
+    db = rufdb.open("db.json", {"posts": []})
+except json.JSONDecodeError as error:
+    print(error.__notes__)  # ['while reading db.json']
+except PermissionError as error:
+    print("no permission to read", error.filename)
+```
+
 ## Threads and asyncio
 
-A `Database` is as safe to share between threads as the dict inside it. For changes from several threads, give each its own `Database` and use transactions.
+A `Database` is as safe to share between threads as the dict inside it. For changes from several threads, give each its own `Database` and use transactions:
+
+```python
+from concurrent.futures import ThreadPoolExecutor
+
+import rufdb
+
+
+def visit(_):
+    with rufdb.open("db.json", {"visits": 0}).transaction() as data:
+        data["visits"] += 1
+
+
+with ThreadPoolExecutor(8) as threads:
+    list(threads.map(visit, range(100)))
+
+print(rufdb.open("db.json", {}).data)  # {'visits': 100}
+```
 
 rufdb releases the GIL while it works with the file. In asyncio, run writes in a thread:
 

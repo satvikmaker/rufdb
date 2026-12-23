@@ -1,0 +1,128 @@
+---
+// Three of the measurements as bars, each on a scale of its own that starts at
+// zero. One of them is here because rufdb loses it. <Results> has the numbers.
+import { columns, formatTime } from '../../../bench/summary.js'
+import comparison from '../data/comparison.json'
+
+const panels = [
+  { what: 'update', title: 'Change one of 10,000 records', note: 'lowdb 7 writes the whole file. The others write what changed.' },
+  { what: 'read', title: 'Look through all of them', note: 'lowdb 8 checks every access. The others give you plain objects.' },
+  { what: 'open', title: 'Open the file', note: 'lowdb 8 wins this one. Its file has no line breaks and spaces to read.' }
+].map(panel => {
+  const bars = columns.map(name => {
+    const { median, rounds } = comparison.results.find(
+      result => result.what === panel.what && result.records === 10_000 && result.name === name
+    )!
+    return { name, median, text: formatTime(median), range: rounds.map(formatTime).join(' to ') }
+  })
+  return { ...panel, bars, longest: Math.max(...bars.map(({ median }) => median)) }
+})
+---
+
+<div class="panels">
+  {
+    panels.map(({ title, note, bars, longest }) => (
+      <figure>
+        <figcaption>{title}</figcaption>
+        <ul>
+          {bars.map(({ name, median, text, range }) => (
+            <li class:list={{ ours: name === 'rufdb' }}>
+              <span class="name">{name}</span>
+              <span class="track">
+                <span class="bar" style={{ '--share': (median / longest).toFixed(4) }} />
+                <span class="value">{text}</span>
+              </span>
+              <span class="tip" aria-hidden="true">Medians of the rounds: {range}</span>
+            </li>
+          ))}
+        </ul>
+        <p>{note}</p>
+      </figure>
+    ))
+  }
+</div>
+
+<style>
+  .panels {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    gap: 2.2rem 2.5rem;
+  }
+  @media (min-width: 56rem) {
+    .panels {
+      grid-template-columns: repeat(3, minmax(0, 1fr));
+    }
+  }
+  figure {
+    margin: 0;
+  }
+  figcaption {
+    margin-bottom: 0.9rem;
+    font-weight: 650;
+    color: var(--sl-color-white);
+  }
+  ul {
+    display: grid;
+    gap: 2px;
+    margin: 0;
+    padding: 0;
+    list-style: none;
+  }
+  li {
+    position: relative;
+    display: grid;
+    grid-template-columns: 4.2rem minmax(0, 1fr);
+    align-items: center;
+    min-height: 1.9rem;
+    font-size: 0.88rem;
+    line-height: 1;
+  }
+  .track {
+    display: flex;
+    align-items: center;
+    gap: 0.55rem;
+    height: 100%;
+    border-inline-start: 1px solid var(--line);
+  }
+  .bar {
+    width: max(2px, calc((100% - 4.4rem) * var(--share)));
+    height: 1.1rem;
+    border-start-end-radius: 4px;
+    border-end-end-radius: 4px;
+    background: var(--others);
+  }
+  .ours .bar {
+    background: var(--sl-color-accent);
+  }
+  .value {
+    font-variant-numeric: tabular-nums;
+    white-space: nowrap;
+  }
+  .ours .name,
+  .ours .value {
+    font-weight: 650;
+    color: var(--sl-color-white);
+  }
+  .tip {
+    position: absolute;
+    inset-block-end: calc(100% + 2px);
+    inset-inline-start: 4.2rem;
+    z-index: 1;
+    padding: 0.5rem 0.7rem;
+    border-radius: 6px;
+    background: var(--sl-color-white);
+    color: var(--sl-color-black);
+    font-size: 0.8rem;
+    white-space: nowrap;
+    visibility: hidden;
+  }
+  li:hover .tip {
+    visibility: visible;
+  }
+  p {
+    margin: 0.9rem 0 0;
+    font-size: 0.9rem;
+    line-height: 1.55;
+    color: var(--muted);
+  }
+</style>

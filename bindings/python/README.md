@@ -23,6 +23,19 @@ with db.transaction() as data:
     data["posts"][0]["views"] += 1
 ```
 
+## API in short
+
+| | |
+|---|---|
+| [`rufdb.open(path, default, *, durable=False)`](https://satvikmaker.github.io/rufdb/docs/reference/python/#rufdbopenpath-default--durablefalse) | Open a JSON file |
+| [`db.data`](https://satvikmaker.github.io/rufdb/docs/reference/python/#dbdata) | The data, as ordinary dicts and lists |
+| [`db.write()`](https://satvikmaker.github.io/rufdb/docs/reference/python/#dbwrite) | Store it |
+| [`db.update(change)`](https://satvikmaker.github.io/rufdb/docs/reference/python/#dbupdatechange) | Change it and store it, in one line |
+| [`with db.transaction() as data:`](https://satvikmaker.github.io/rufdb/docs/reference/python/#dbtransaction) | Change what is in the file now, while others wait |
+| [`db.read()`](https://satvikmaker.github.io/rufdb/docs/reference/python/#dbread) | Load the file again |
+
+The [reference](https://satvikmaker.github.io/rufdb/docs/reference/python/) has every function, with its parameters, exceptions and examples, and the [recipes](https://satvikmaker.github.io/rufdb/docs/guides/recipes/) have complete programs.
+
 ## Good to know
 
 - For Python 3.11 or newer, on Linux (glibc and musl), macOS and Windows, on x86-64 and ARM64.

@@ -38,9 +38,14 @@ mypy --strict bindings/python/python
 cargo build --features cli
 python tests/together.py target/debug/rufdb
 
-# Every example in the documentation; needs both packages above
+# Every example in the documentation; needs both packages above and a C compiler
 node website/check-examples.js
+
+# Only those on some pages
+node website/check-examples.js reference/python
 ```
+
+Examples in the documentation are complete programs, and they are run. If a comment follows a `console.log`, `print`, `println!` or `puts`, the program has to print just that. Signatures go into blocks marked `ts`, `py`, `rs` or `c`, and are not run.
 
 `bindings/node/test/lowdb.test.js` has lowdb 7's own tests. Do not change what they expect.
 

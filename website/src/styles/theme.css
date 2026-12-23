@@ -2,6 +2,11 @@
 :root {
   --sl-font: 'Schibsted Grotesk Variable', ui-sans-serif, system-ui, sans-serif;
   --sl-font-mono: 'JetBrains Mono Variable', ui-monospace, Menlo, monospace;
+  --sl-content-width: 47rem;
+  --sl-text-h1: 2.4rem;
+  --sl-text-h2: 1.65rem;
+  --sl-text-h3: 1.2rem;
+  --sl-text-h4: 1rem;
 
   --sl-color-accent-low: #3a1a0a;
   --sl-color-accent: #ff8a47;
@@ -14,11 +19,17 @@
   --sl-color-gray-5: #333946;
   --sl-color-gray-6: #1c202a;
   --sl-color-black: #12141b;
+  --sl-color-bg-nav: #12141b;
+  --sl-color-bg-sidebar: #12141b;
+  --sl-color-bg-inline-code: #232834;
+  --sl-color-hairline: #242936;
 
   --panel: #181b24;
   --line: #2a2f3c;
   --muted: #a3abba;
   --written: rgb(255 138 71 / 0.16);
+  --others: #565d6c;
+  --radius: 10px;
 }
 
 :root[data-theme='light'] {
@@ -34,11 +45,16 @@
   --sl-color-gray-6: #e9ecf2;
   --sl-color-gray-7: #f4f6f9;
   --sl-color-black: #ffffff;
+  --sl-color-bg-nav: #ffffff;
+  --sl-color-bg-sidebar: #ffffff;
+  --sl-color-bg-inline-code: #eef1f5;
+  --sl-color-hairline: #e6e9ef;
 
-  --panel: #f4f6f9;
+  --panel: #f6f8fa;
   --line: #dde1e9;
   --muted: #565d6c;
   --written: rgb(232 89 12 / 0.13);
+  --others: #a9b0bd;
 }
 
 /* `=>` is two characters, and a reader has to type them. */
@@ -58,4 +74,115 @@ h3,
 .site-title {
   font-weight: 700;
   color: var(--sl-color-white);
+}
+
+/* The sidebar: quiet names for the groups, and a tint for the current page. */
+.sidebar-content .large {
+  font-size: 0.8rem;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.sidebar-content a[aria-current='page'] {
+  background: var(--written);
+  color: var(--sl-color-accent-high);
+  font-weight: 600;
+}
+
+/* The page title and its description are one opening, without a line in between. */
+.content-panel:has(#_top) {
+  padding-bottom: 0;
+}
+
+.content-panel:has(#_top) + .content-panel {
+  border-top: 0;
+}
+
+/* Text */
+.sl-markdown-content {
+  line-height: 1.7;
+}
+
+.sl-markdown-content h2:not(:where(.not-content *)) {
+  margin-top: 3.2rem;
+}
+
+.sl-markdown-content h3:not(:where(.not-content *)) {
+  margin-top: 2.6rem;
+}
+
+.sl-markdown-content a:not(:where(.not-content *)) {
+  text-decoration-color: color-mix(in srgb, currentColor 35%, transparent);
+  text-underline-offset: 0.2em;
+}
+
+.sl-markdown-content a:hover:not(:where(.not-content *)) {
+  text-decoration-color: currentColor;
+}
+
+.sl-markdown-content code:not(:where(.not-content *, pre *)) {
+  border-radius: 5px;
+}
+
+/* A heading that is code is a name, and needs no box to say so. */
+.sl-markdown-content :is(h2, h3, h4) code:not(:where(.not-content *)) {
+  padding: 0;
+  background: none;
+  font-size: 0.93em;
+  letter-spacing: -0.03em;
+}
+
+/* Tables: a sheet with rows, instead of lines that float. */
+.sl-markdown-content table:not(:where(.not-content *)) {
+  border: 1px solid var(--line);
+  border-radius: var(--radius);
+  font-size: 0.925rem;
+  line-height: 1.55;
+  max-width: 100%;
+}
+
+/* On a small screen they stay blocks, which scroll. */
+@media (min-width: 50rem) {
+  .sl-markdown-content table:not(:where(.not-content *)) {
+    display: table;
+    width: 100%;
+    border-collapse: separate;
+    border-spacing: 0;
+    overflow: hidden;
+  }
+}
+
+.sl-markdown-content :is(th, td):not(:where(.not-content *)),
+.sl-markdown-content :is(th, td):is(:first-child, :last-child):not(:where(.not-content *)) {
+  border-color: var(--line);
+  padding: 0.6rem 1rem;
+}
+
+.sl-markdown-content thead th:not(:where(.not-content *)) {
+  background: var(--panel);
+}
+
+.sl-markdown-content thead:not(:has(th:not(:empty))) {
+  display: none;
+}
+
+.sl-markdown-content tbody tr:last-child > *:not(:where(.not-content *)) {
+  border-bottom: 0;
+}
+
+.starlight-aside {
+  border: 1px solid var(--sl-color-asides-border);
+  border-radius: var(--radius);
+}
+
+starlight-tabs [role='tab'] {
+  white-space: nowrap;
+}
+
+/* Links to other pages, and previous and next. */
+.sl-link-card,
+.pagination-links a {
+  border-radius: var(--radius);
+  border-color: var(--line);
+  box-shadow: none;
 }

@@ -23,6 +23,22 @@ await db.update(({ posts }) => posts.push({ title: 'Hello', views: 0 }))
 const popular = db.data.posts.filter(post => post.views > 100)
 ```
 
+## API in short
+
+| | |
+|---|---|
+| [`new RufDB(adapter, defaultData)`](https://satvikmaker.github.io/rufdb/docs/reference/javascript/#rufdb) | A database. `RufDBSync` is the same without promises |
+| [`db.read()`](https://satvikmaker.github.io/rufdb/docs/reference/javascript/#dbread) | Load what is stored |
+| [`db.data`](https://satvikmaker.github.io/rufdb/docs/reference/javascript/#dbdata) | The data, to look things up in |
+| [`db.update(fn)`](https://satvikmaker.github.io/rufdb/docs/reference/javascript/#dbupdatefn) | Change the data, and store the change |
+| [`db.transaction(fn)`](https://satvikmaker.github.io/rufdb/docs/reference/javascript/#dbtransactionfn) | The same, and get a result back |
+| [`db.write()`](https://satvikmaker.github.io/rufdb/docs/reference/javascript/#dbwrite) | Store all of `db.data` |
+| [`db.close()`](https://satvikmaker.github.io/rufdb/docs/reference/javascript/#dbclose) | Put everything into `db.json` now |
+| [`new JSONFile(path, { durable })`](https://satvikmaker.github.io/rufdb/docs/reference/javascript/#jsonfile) | Keep the data in a JSON file |
+| [`DataFile`, `TextFile`, `Memory`](https://satvikmaker.github.io/rufdb/docs/reference/javascript/#adapters) | Or somewhere else |
+
+The [reference](https://satvikmaker.github.io/rufdb/docs/reference/javascript/) has every function, with its parameters, errors and examples, and the [recipes](https://satvikmaker.github.io/rufdb/docs/guides/recipes/) have complete programs.
+
 ## Coming from lowdb
 
 ```diff
