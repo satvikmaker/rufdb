@@ -75,7 +75,7 @@ rufdb stock.json patch '{"left": 9}'
 
 If your function fails, or the change cannot be stored, nothing changes: not the file, and not `db.data`.
 
-Changes you made to `db.data` yourself and did not write are not a part of it. After a successful transaction they are gone.
+Changes you made to `db.data` yourself and did not write are not a part of it, and are not stored. Do not count on finding them in `db.data` afterwards.
 
 ## Everyone has to use one
 
@@ -89,7 +89,7 @@ Programs that only read need nothing. They always see a whole file, and never wa
 
 Others wait while yours runs. Do the slow things first, such as a network request, and then start the transaction.
 
-Do not start one inside another on the same file, and do not write to the file in one through another object: the inner one waits for the outer one, forever.
+Do not start one inside another on the same file, and do not write to the file in one through another object: the inner one waits for the outer one, forever. For the same reason, do not use `RufDB` and `RufDBSync` for one file in the same program: a synchronous update that waits for an asynchronous one keeps it from ever finishing.
 
 If a program is killed during a transaction, the system releases its lock, and nothing of that transaction is in the file.
 

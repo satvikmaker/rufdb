@@ -15,7 +15,7 @@ rufdb never changes your file in place. It
 2. gives that the permissions of the old file,
 3. renames it to your file's name, which replaces the old one in a single step.
 
-If your program is killed halfway, the old file is still there, untouched. At worst a `.tmp` file is left behind, which you can delete. If something fails, such as a full disk, you get an error and the old file.
+If your program is killed halfway, the old file is still there, untouched. At worst a `.tmp` file is left behind. It is never read, so you can delete it. `RufDB` in JavaScript does that itself when it finds changes that a killed program left in the journal. If something fails, such as a full disk, you get an error and the old file.
 
 ## How a small change is written
 
@@ -31,7 +31,7 @@ A change is safe as soon as `update` returns:
 
 | File | What it is | When it is there |
 |---|---|---|
-| `.db.json.lock` | The lock of [transactions](/rufdb/docs/guides/transactions/). Empty. | While a program changes the file, and sometimes after it |
+| `.db.json.lock` | The lock of [transactions](/rufdb/docs/guides/transactions/). Empty. | While a program changes the file. On Windows it stays |
 | `.db.json.journal` | Changes that are not in `db.json` yet | While a JavaScript program changes the file, and after it was killed |
 | `.db.json.….tmp` | The next `db.json` | While it is written |
 
@@ -88,7 +88,9 @@ db.read()?;
 </TabItem>
 </Tabs>
 
-What that costs depends on the device: from a fraction of a millisecond to many milliseconds per write. That is why it is off unless you ask. In JavaScript, updates that you start without waiting for the last one share the wait.
+If the device reports an error while your data is on its way to the disk, you get that error. The change is then in the file all the same, but it may not survive a power cut.
+
+What `durable` costs depends on the device: from a fraction of a millisecond to many milliseconds per write. That is why it is off unless you ask. In JavaScript, updates that you start without waiting for the last one share the wait.
 
 ## Many writes at once
 

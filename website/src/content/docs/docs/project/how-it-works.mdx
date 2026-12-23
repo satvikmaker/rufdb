@@ -29,6 +29,8 @@ Whoever reads the file takes no lock. They read `db.json` and the journal, and a
 
 Undoing works with the same notes: when your function throws, every change is taken back, in reverse order.
 
+Some updates have too much to note. One that inserts or removes a great many items in a long array, or sorts data that is an array itself, stores everything instead.
+
 ## Writing everything
 
 All other writes are of the whole file. One goes to a new file that is then renamed over the old one, because a rename is the only change to a file that a filesystem does in one step. The name of the new file is random, and the file must not exist yet. If it could be guessed, someone else with access to the directory could put a symbolic link there, and make rufdb write somewhere else.
@@ -39,7 +41,7 @@ Async writes of the whole file take a number when they are called. One is writte
 
 ## Locking
 
-Updates and transactions lock a second file, `.db.json.lock`, and not `db.json` itself. Every write puts a new file in the place of `db.json`, so a lock on it would be a lock on a file that is already gone.
+Everything that changes the file locks a second one, `.db.json.lock`, and not `db.json` itself. Every write puts a new file in the place of `db.json`, so a lock on it would be a lock on a file that is already gone.
 
 ## Nesting
 

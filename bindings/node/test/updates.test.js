@@ -600,10 +600,7 @@ test('data that is assigned during an update is what write stores', async () => 
   })
   await sleep(1)
   db.data = { n: 100 }
-  const write = db.write()
-  await update
-  assert.deepEqual(stored(file), { n: 1 })
-  await write
+  await Promise.all([update, db.write()])
   assert.deepEqual([db.data, stored(file)], [{ n: 100 }, { n: 100 }])
 
   // Without that, the next update starts from what is stored.

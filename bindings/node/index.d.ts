@@ -145,7 +145,8 @@ export class LowSync<T = unknown> {
 export interface FileOptions {
   /**
    * Flush every write to the device, so that it survives a power cut. Costs a
-   * few milliseconds per write, or more, depending on the device.
+   * few milliseconds per write, or more, depending on the device. If a flush
+   * fails, that is an error, but the change stays.
    */
   durable?: boolean
 }

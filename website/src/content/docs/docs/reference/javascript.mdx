@@ -26,6 +26,8 @@ await db.read()
 
 Makes a database from an [adapter](#adapters), which says where the data is kept. `defaultData` is what it starts with if nothing is stored yet. This touches no file.
 
+In TypeScript, say what the data is, as in `RufDB<Data>` above. The compiler cannot tell from the default.
+
 ### `db.read()`
 
 Loads what is stored into `db.data`. If nothing is stored yet, `db.data` stays as it is.
@@ -57,7 +59,7 @@ With a `JSONFile`, only what changed is written, so an update takes the same few
 
 What `fn` gets is a view of the data that takes note of every change. A few things follow from that:
 
-- It is of no use after `fn` is done. To keep something, take a copy with `structuredClone(db.data.posts[0])` afterwards, or return a plain value.
+- It is of no use after `fn` is done, and `structuredClone` cannot copy it. To keep something, return a plain value, or take a copy with `structuredClone(db.data.posts[0])` afterwards.
 - Values are copied when you put them in. Changing the original later does nothing.
 - What JSON cannot hold is refused with a `TypeError`: a `BigInt`, circular data, an array with holes.
 - Do not wait for another change of the same file in it. That one waits for this one, forever.

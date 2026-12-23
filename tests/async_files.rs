@@ -11,6 +11,9 @@ use tempfile::tempdir;
 use tokio::runtime::{Builder, Runtime};
 use tokio::time::timeout;
 
+/// What is in the directory afterwards. Windows keeps the lock file.
+const FILES: usize = if cfg!(unix) { 1 } else { 2 };
+
 #[tokio::test(flavor = "multi_thread")]
 async fn the_last_write_called_is_the_one_that_stays() {
     let dir = tempdir().unwrap();
@@ -85,7 +88,7 @@ async fn an_abandoned_write_never_lands_on_a_later_one() {
         abandoned > 0,
         "nothing was abandoned, so nothing was tested"
     );
-    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    assert_eq!(fs::read_dir(dir.path()).unwrap().count(), FILES);
 }
 
 /// The first write to run writes the newest text. If it fails to start, that is
@@ -154,7 +157,7 @@ fn writes_that_wait_leave_threads_for_the_transaction_they_wait_for() {
             other.await.unwrap().unwrap();
         }
         assert_eq!(file.read().await.unwrap().unwrap(), "other");
-        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), FILES);
     });
 }
 

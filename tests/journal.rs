@@ -141,7 +141,13 @@ fn others_get_the_changes_only() {
     // Whoever is not the last does not take the journal away.
     close(one);
     assert_eq!(on_disk(&path)["n"], 6);
-    assert_eq!(update(&mut two, &set(7)), Since::Unchanged);
+    let news = update(&mut two, &set(7));
+    if cfg!(unix) {
+        assert_eq!(news, Since::Unchanged);
+    } else {
+        // Nobody can tell there, so the journal is gone, and that is noticed.
+        assert_eq!(news, Since::Replaced);
+    }
     close(two);
     assert_eq!(on_disk(&path)["n"], 7);
 }

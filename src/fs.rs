@@ -301,6 +301,7 @@ pub(crate) enum WriteLock {
 
 impl WriteLock {
     /// Unless somebody else has it.
+    #[cfg(feature = "async")]
     pub(crate) fn try_new(path: &Path) -> Result<Option<Self>, Error> {
         let mut lock = None;
         let result = LockFile::try_lock(path, &mut lock);

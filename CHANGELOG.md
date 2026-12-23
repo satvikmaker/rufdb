@@ -25,7 +25,7 @@ Compared to 2.0, with 10,000 records:
 
 - `Low` and `LowSync` in JavaScript extend `RufDB` and `RufDBSync`, and work as before: like lowdb 7, writing the whole file for each change. They are there for code written for lowdb. So are the presets, which return them.
 - In Rust, `Low` and `LowSync` are other names of `RufDB` and `RufDBSync`.
-- A plain write waits for a transaction on the same file to finish. It used to go ahead. So writing to a file inside its own transaction, through another object, waits forever.
+- A plain write takes the lock too, so it waits for a transaction on the same file to finish. It used to go ahead. So writing to a file inside its own transaction, through another object, waits forever.
 - **Do not use 2.0 and 3.0 on the same file at the same time.** 2.0 does not know the journal: it would not see the newest changes, and what it writes would replace them.
 
 ## 2.0.0
