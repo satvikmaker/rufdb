@@ -32,6 +32,8 @@ fn files(path: &Path) -> Vec<String> {
     let entries = fs::read_dir(path.parent().unwrap()).unwrap();
     let mut names: Vec<_> = entries
         .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+        // Windows keeps that one.
+        .filter(|name| cfg!(unix) || !name.ends_with(".lock"))
         .collect();
     names.sort();
     names
