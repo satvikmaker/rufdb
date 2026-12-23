@@ -66,9 +66,15 @@ async function countTogether(name, file) {
   const program = () => run('program.js', name, file, ADDITIONS)
   const results = await Promise.all(Array.from({ length: PROCESSES }, program))
   const median = performance.now() - start
-  const db = await databases[name].open(file)
   const reported = results.reduce((sum, { succeeded }) => sum + succeeded, 0)
-  return { median, count: db.data.count, reported, error: results.find(({ error }) => error)?.error }
+  const result = { median, count: 0, reported, error: results.find(({ error }) => error)?.error }
+  try {
+    result.count = (await databases[name].open(file)).data.count
+  } catch (error) {
+    // The file is damaged, and all of the additions are gone with it.
+    result.damage = error.message
+  }
+  return result
 }
 
 async function measure({ what, name, records }) {
@@ -102,7 +108,10 @@ const results = [...samples].map(([{ what, name, records }, rounds]) => {
   for (const key of ['p99', 'mean', 'cpu', 'max', 'count', 'reported']) {
     if (key in rounds[0]) result[key] = middle(of(key))
   }
-  if (what === 'count') result.counts = of('count')
+  if (what === 'count') {
+    result.counts = of('count')
+    result.damaged = of('damage').filter(Boolean).length
+  }
   const error = rounds.find(round => round.error)?.error
   if (error) result.error = error
   return result

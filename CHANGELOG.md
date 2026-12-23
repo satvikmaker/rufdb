@@ -21,6 +21,10 @@ Compared to 2.0, with 10,000 records:
 - Durable updates in JavaScript that do not wait for each other share the wait for the disk.
 - Writing whole files from JavaScript and Python. They write compact JSON, and Rust adds the line breaks and spaces. In Python that is several times as fast.
 
+### Fixed
+
+- Python: a process that is forked during a transaction no longer keeps the lock after it. Processes that are forked from one no longer use the same names for their temporary files, which made writes fail.
+
 ### Changed
 
 - `Low` and `LowSync` in JavaScript extend `RufDB` and `RufDBSync`, and work as before: like lowdb 7, writing the whole file for each change. They are there for code written for lowdb. So are the presets, which return them.
