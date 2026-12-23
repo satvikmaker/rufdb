@@ -24,13 +24,15 @@ use std::hash::{BuildHasher, RandomState};
 use std::io::ErrorKind;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
+use std::thread;
+use std::time::{Duration, SystemTime};
 
 use xxhash_rust::xxh3::xxh3_64;
 
 pub use background::fold_all;
 
 use crate::error::{Error, Operation};
-use crate::fs::{self, FileId, Flush, Links, LockFile};
+use crate::fs::{self, FileId, Flush, Links, LockFile, WriteLock};
 use background::Job;
 use document::Document;
 use log::{Base, HEADER, Header, Lines};
@@ -88,13 +90,24 @@ impl Snapshot {
     fn take(path: &Path) -> Result<Option<Self>, Error> {
         let journal_path = journal_path(path)?;
         let read_journal = || -> Result<Option<(Header, Vec<u8>)>, Error> {
-            let options = OpenOptions::new().read(true).clone();
-            let Some(file) = open_if_there(&journal_path, &options, Operation::Read)? else {
-                return Ok(None);
-            };
-            let bytes = log::read_from(&file, 0, u64::MAX)
-                .map_err(|e| Error::io(Operation::Read, &journal_path, e))?;
-            Ok(Header::parse(&bytes).map(|header| (header, bytes)))
+            // Somebody can be writing the header right now, and not every system
+            // hides that. A journal that is damaged stays that way.
+            for pause in [100, 200, 400, 800, 0].map(Duration::from_micros) {
+                let options = OpenOptions::new().read(true).clone();
+                let Some(file) = open_if_there(&journal_path, &options, Operation::Read)? else {
+                    break;
+                };
+                let bytes = log::read_from(&file, 0, u64::MAX)
+                    .map_err(|e| Error::io(Operation::Read, &journal_path, e))?;
+                if bytes.is_empty() {
+                    break;
+                }
+                if let Some(header) = Header::parse(&bytes) {
+                    return Ok(Some((header, bytes)));
+                }
+                thread::sleep(pause);
+            }
+            Ok(None)
         };
 
         let mut journal = read_journal()?;
@@ -111,9 +124,7 @@ impl Snapshot {
                     log: None,
                 }));
             };
-            if let Some(known) =
-                header.find(|base| base.hash == hash && base.id.length == id.length)
-            {
+            if let Some(known) = header.version(hash, id) {
                 base.at = known.at;
                 let start = usize::try_from(header.offset(known.at)).unwrap_or(usize::MAX);
                 bytes.drain(..start.min(bytes.len()));
@@ -156,6 +167,10 @@ fn does_not_fit() -> Error {
     Error::custom("the journal has a change that does not fit the JSON file")
 }
 
+fn not_read() -> Error {
+    Error::custom("the journal was used before its file was read")
+}
+
 /// Read a text file, with the changes from its journal, if it has one. `None` if
 /// it does not exist.
 pub(crate) fn read(path: &Path) -> Result<Option<String>, Error> {
@@ -166,29 +181,22 @@ pub(crate) fn read(path: &Path) -> Result<Option<String>, Error> {
     Ok(Some(folded.map_or(snapshot.text, |(text, _)| text)))
 }
 
-/// Replace a file. `held` is the lock, if this is a part of a transaction.
-///
-/// If the file has a journal, or could get one at any moment, this waits for the
-/// lock: the changes in the journal are not for the new contents.
-pub(crate) fn replace(
-    path: &Path,
-    text: &str,
-    flush: Flush,
-    held: Option<LockFile>,
-) -> Result<(), Error> {
-    let journal_path = journal_path(path)?;
-    let lock = match held {
-        Some(lock) => Some(lock),
-        None if fs::exists(&LockFile::path(path)?) || fs::exists(&journal_path) => {
-            Some(LockFile::lock(path)?)
+/// Replace a file, and delete its journal: the changes there are not for the new
+/// contents. Without the lock, somebody could start one, and fold it over them.
+pub(crate) fn replace(path: &Path, text: &str, flush: Flush, lock: WriteLock) -> Result<(), Error> {
+    let result = fs::replace(path, text, flush)
+        .and_then(|_| journal_path(path))
+        .and_then(|journal| fs::remove(&journal));
+    match lock {
+        // So that a file that is only written has nothing beside it.
+        WriteLock::Own(lock) => result.and(lock.remove(path)),
+        WriteLock::Transaction(lock) => {
+            // It can have ended meanwhile, and then this was the last to hold it.
+            drop(lock);
+            result
         }
-        None => None,
-    };
-    fs::replace(path, text, flush)?;
-    if lock.is_some() {
-        fs::remove(&journal_path)?;
+        WriteLock::Impossible => result,
     }
-    Ok(())
 }
 
 /// What happened to the file since the last time.
@@ -212,6 +220,9 @@ struct Seen {
     /// The epoch of the journal, if there was one, and the position in it.
     epoch: Option<u64>,
     at: u64,
+    /// Whether the JSON file has another id if it was changed after it was read.
+    /// If it was new then, both can have happened within one tick of the clock.
+    is_told: bool,
 }
 
 /// The journal of a JSON file, for one of those who change it.
@@ -227,6 +238,8 @@ pub struct Journal {
     file: Option<Arc<File>>,
     /// Its header.
     header: Option<Header>,
+    /// The one with changes that nobody flushed. By now `file` can be another.
+    unflushed: Option<Arc<File>>,
     seen: Option<Seen>,
     was_read: bool,
     /// The next line. Kept, so that not every change needs memory of its own.
@@ -248,6 +261,7 @@ impl Journal {
             held: false,
             file: None,
             header: None,
+            unflushed: None,
             seen: None,
             was_read: false,
             line: vec![],
@@ -263,6 +277,7 @@ impl Journal {
     pub fn read(&mut self) -> Result<Option<(String, String)>, Error> {
         let is_first = !std::mem::replace(&mut self.was_read, true);
         self.forget();
+        let started = SystemTime::now();
         let Some(snapshot) = Snapshot::take(&self.path)? else {
             return Ok(None);
         };
@@ -272,10 +287,10 @@ impl Journal {
             base: snapshot.base,
             epoch: snapshot.log.as_ref().map(|log| log.header.epoch),
             at: lines.at,
+            is_told: snapshot.base.id.tells_changes_since(started),
         });
         if is_first && !changes.is_empty() {
-            // Whoever made them may have been killed before it could fold them.
-            self.job.there_is_work();
+            self.job.there_is_work_of_others();
         }
         Ok(Some((snapshot.text, changes)))
     }
@@ -299,30 +314,68 @@ impl Journal {
         self.held = true;
     }
 
+    fn needs_lock(&self) -> Result<&LockFile, Error> {
+        let lock = self.lock.as_ref().filter(|_| self.held);
+        lock.ok_or_else(|| Error::custom("the journal was used without its lock"))
+    }
+
     /// Find out what others did to the file. Needs the lock.
     pub fn since(&mut self) -> Result<Since, Error> {
-        assert!(self.held, "it needs the lock");
-        let Some(id) = FileId::of(&self.path)? else {
+        self.needs_lock()?;
+        let id = FileId::of(&self.path)?;
+        if let (Some(seen), Some(file)) = (self.seen, &self.file)
+            && id == Some(seen.base.id)
+            && self.is_current(file, seen.at)?
+        {
+            return Ok(Since::Unchanged);
+        }
+        let since = self.look(id);
+        if !matches!(since, Ok(Since::Unchanged | Since::Changes(_))) {
             self.forget();
+        }
+        since
+    }
+
+    /// The slow part of [`since`](Self::since).
+    fn look(&mut self, mut id: Option<FileId>) -> Result<Since, Error> {
+        if !self.needs_lock()?.is_at(&self.path)? {
+            // The directory was moved, and there may be another in its place.
+            self.unlock()?;
+            self.lock = None;
+            if !self.try_lock()? {
+                let path = self.path.display();
+                return Err(Error::custom(format!(
+                    "{path} is another file now, and somebody else is changing it: try again"
+                )));
+            }
+            id = FileId::of(&self.path)?;
+        }
+        let Some(id) = id else {
             return Ok(Since::Missing);
         };
         let Some(seen) = self.seen else {
             return Ok(Since::Replaced);
         };
-        if seen.base.id == id {
-            let nothing_new = match &self.file {
-                Some(file) => self.is_current(file, seen.at)?,
-                None => seen.epoch.is_none() && !fs::exists(&self.journal_path),
-            };
-            if nothing_new {
+        if self.file.is_none() && id == seen.base.id {
+            if !seen.is_told && !self.still_has(seen.base)? {
+                return Ok(Since::Replaced);
+            }
+            if seen.epoch.is_none() && !fs::exists(&self.journal_path) {
                 return Ok(Since::Unchanged);
             }
         }
-        let since = self.catch_up(seen, id);
-        if !matches!(since, Ok(Since::Unchanged | Since::Changes(_))) {
-            self.forget();
+        self.catch_up(seen, id)
+    }
+
+    /// Whether the JSON file has these contents.
+    fn still_has(&mut self, base: Base) -> Result<bool, Error> {
+        let started = SystemTime::now();
+        let read = fs::read(&self.path)?;
+        let is_same = read.is_some_and(|(text, _)| xxh3_64(text.as_bytes()) == base.hash);
+        if let Some(seen) = &mut self.seen {
+            seen.is_told = is_same && base.id.tells_changes_since(started);
         }
-        since
+        Ok(is_same)
     }
 
     fn error(&self, op: Operation) -> impl FnOnce(std::io::Error) -> Error {
@@ -357,11 +410,10 @@ impl Journal {
 
     /// The journal as it is on disk now.
     fn reopened(&mut self) -> Result<Option<Arc<File>>, Error> {
-        if let (true, Some(file)) = (cfg!(unix), self.file.take()) {
-            let links = Links::of(&file).map_err(self.error(Operation::Read))?;
-            if links.has_name {
-                return Ok(Some(file));
-            }
+        if let (true, Some(file)) = (cfg!(unix), self.file.take())
+            && fs::is_at(&file, &self.journal_path, Operation::Read)?
+        {
+            return Ok(Some(file));
         }
         let options = OpenOptions::new().read(true).write(true).clone();
         let file = open_if_there(&self.journal_path, &options, Operation::Write)?;
@@ -413,6 +465,7 @@ impl Journal {
             base,
             epoch: Some(header.epoch),
             at: lines.at,
+            is_told: seen.is_told,
         });
         self.header = Some(header);
         self.job.uses(&file);
@@ -429,17 +482,20 @@ impl Journal {
     ///
     /// With `flush`, it survives a power cut once this returns.
     pub fn append(&mut self, patch: &str, flush: bool) -> Result<(), Error> {
-        assert!(self.held, "it needs the lock");
+        self.needs_lock()?;
         if self.file.is_none() {
             // It was read a moment ago, so if it has changes, they are known.
-            let seen = self.seen.expect("the file was read");
+            let seen = self.seen.ok_or_else(not_read)?;
             if seen.epoch.is_none() || self.catch_up(seen, seen.base.id)? == Since::Replaced {
                 self.start()?;
             }
         }
-        let file = self.file.as_ref().expect("it was just opened");
-        let (Some(header), Some(seen)) = (&self.header, &mut self.seen) else {
-            unreachable!("a journal that is open has both");
+        if self.durable && self.header.is_some_and(|header| !header.is_durable) {
+            self.make_durable()?;
+        }
+        let (Some(file), Some(header), Some(seen)) = (&self.file, &self.header, &mut self.seen)
+        else {
+            return Err(not_read());
         };
         self.line.clear();
         log::push_line(patch, header.epoch, seen.at, &mut self.line);
@@ -451,6 +507,9 @@ impl Journal {
             let _ = file.set_len(offset);
             return Err(Error::io(Operation::Write, &self.journal_path, e));
         }
+        if self.durable && !flush {
+            self.unflushed = Some(Arc::clone(file));
+        }
         seen.at += self.line.len() as u64;
         self.job.there_is_work();
         Ok(())
@@ -458,25 +517,30 @@ impl Journal {
 
     /// Start a journal for the JSON file as it is.
     fn start(&mut self) -> Result<(), Error> {
-        let seen = self.seen.as_mut().expect("the file was read");
+        let seen = self.seen.as_mut().ok_or_else(not_read)?;
         let mut options = OpenOptions::new();
         options.read(true).write(true).create(true).truncate(true);
-        let permissions = fs::permissions(&self.path)?;
+        // Whoever may not read the data may not read the changes. But all who
+        // change them have to be able to write here, even if the file itself is
+        // marked as read-only: nobody writes to that, it is replaced.
+        #[cfg(unix)]
+        let permissions = fs::permissions(&self.path)?.map(|mut permissions| {
+            use std::os::unix::fs::PermissionsExt;
+            permissions.set_mode(permissions.mode() | 0o600);
+            permissions
+        });
+        #[cfg(not(unix))]
+        let permissions = None;
         fs::keep_private(&mut options);
         let file = fs::open_sibling(Operation::Create, &self.journal_path, &options)?;
 
         let base = Base { at: 0, ..seen.base };
         let header = Header::new(RandomState::new().hash_one(()), base);
         let result = (|| {
-            // Whoever may not read the data may not read the changes.
             if let Some(permissions) = permissions {
                 file.set_permissions(permissions)?;
             }
-            log::write_at(&file, header.to_text().as_bytes(), 0)?;
-            if self.durable && cfg!(unix) {
-                File::open(fs::directory(&self.path))?.sync_all()?;
-            }
-            Ok(())
+            log::write_at(&file, header.to_text().as_bytes(), 0)
         })();
         result.map_err(|e| Error::io(Operation::Write, &self.journal_path, e))?;
 
@@ -484,15 +548,40 @@ impl Journal {
             base,
             epoch: Some(header.epoch),
             at: 0,
+            is_told: seen.is_told,
         };
         self.header = Some(header);
         self.job.uses(self.file.insert(Arc::new(file)));
         Ok(())
     }
 
+    /// A change is of no use without the file that it is a change to, which
+    /// anybody can have written, and without the name of the journal. From now on
+    /// everybody who folds it is as careful.
+    fn make_durable(&mut self) -> Result<(), Error> {
+        let flush = |path: &Path| {
+            // Windows only flushes a file that is open for writing.
+            let options = OpenOptions::new().read(true).write(cfg!(windows)).clone();
+            let result = options.open(path).and_then(|file| file.sync_all());
+            result.map_err(|e| Error::io(Operation::Flush, path, e))
+        };
+        flush(&self.path)?;
+        if cfg!(unix) {
+            flush(fs::directory(&self.path))?;
+        }
+        if let (Some(file), Some(mut header)) = (&self.file, self.header) {
+            header.is_durable = true;
+            // Flushed with the change.
+            log::write_at(file, header.to_text().as_bytes(), 0)
+                .map_err(self.error(Operation::Write))?;
+            self.header = Some(header);
+        }
+        Ok(())
+    }
+
     /// Replace the JSON file. Needs the lock.
     pub fn replace(&mut self, text: &str) -> Result<(), Error> {
-        assert!(self.held, "it needs the lock");
+        self.needs_lock()?;
         self.forget();
         let id = fs::replace(&self.path, text, Flush::if_durable(self.durable))?;
         fs::remove(&self.journal_path)?;
@@ -501,7 +590,10 @@ impl Journal {
             base: Base { at: 0, hash, id },
             epoch: None,
             at: 0,
+            is_told: false,
         });
+        // If it is durable, this was flushed, with all changes before it.
+        self.unflushed = None;
         Ok(())
     }
 
@@ -515,7 +607,9 @@ impl Journal {
     pub fn unlock(&mut self) -> Result<(), Error> {
         if self.held {
             self.held = false;
-            self.lock.as_ref().expect("it is locked").unlock()?;
+            if let Some(lock) = &self.lock {
+                lock.unlock()?;
+            }
         }
         Ok(())
     }
@@ -523,8 +617,8 @@ impl Journal {
     /// Makes sure that the changes so far survive a power cut. It can be done on
     /// another thread, while others are made.
     pub fn flush(&self) -> impl FnOnce() -> Result<(), Error> + Send + use<> {
-        // Without a journal they are in the JSON file, which is flushed.
-        let (file, path) = (self.file.clone(), self.journal_path.clone());
+        // The others are in the JSON file, which was flushed when it was replaced.
+        let (file, path) = (self.unflushed.clone(), self.journal_path.clone());
         move || match file {
             Some(file) => file
                 .sync_data()
@@ -540,6 +634,10 @@ impl Journal {
     pub fn close(&mut self) -> Result<impl FnOnce() -> Result<(), Error> + Send + use<>, Error> {
         self.unlock()?;
         let used = self.lock.take().is_some();
+        if let Some(file) = &self.unflushed {
+            // It stays open for `flush`, but nobody here uses it any more.
+            let _ = file.unlock();
+        }
         self.forget();
         let job = Arc::clone(&self.job);
         Ok(move || if used { job.finish() } else { Ok(()) })
@@ -563,4 +661,71 @@ fn joined(lines: &mut Lines<'_>) -> String {
         changes.push('\n');
     }
     changes
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn journal(durable: bool) -> (tempfile::TempDir, Journal) {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("db.json");
+        std::fs::write(&path, "[]").unwrap();
+        (directory, Journal::new(&path, durable).unwrap())
+    }
+
+    fn update(journal: &mut Journal, flush: bool) -> Result<(), Error> {
+        while !journal.try_lock()? {}
+        if journal.since()? == Since::Replaced {
+            journal.read()?;
+        }
+        journal.append(r#"[{"op":"add","path":"/0","value":0}]"#, flush)?;
+        journal.unlock()
+    }
+
+    /// Between an update and its flush, anything can happen to the journal.
+    #[test]
+    fn a_change_waits_for_its_flush() {
+        let (_directory, mut journal) = journal(true);
+        update(&mut journal, false).unwrap();
+        journal.read().unwrap();
+        assert!(journal.file.is_none() && journal.unflushed.is_some());
+        journal.flush()().unwrap();
+
+        update(&mut journal, false).unwrap();
+        let close = journal.close().unwrap();
+        assert!(journal.unflushed.is_some());
+        close().unwrap();
+        journal.flush()().unwrap();
+        if cfg!(unix) {
+            assert!(!fs::exists(&journal.journal_path));
+        }
+    }
+
+    #[test]
+    fn whoever_shares_a_durable_journal_is_as_careful() {
+        let (_directory, mut one) = journal(false);
+        update(&mut one, false).unwrap();
+        assert!(!one.header.unwrap().is_durable && one.unflushed.is_none());
+        let mut two = Journal::new(&one.path, true).unwrap();
+        update(&mut two, true).unwrap();
+        assert!(two.header.unwrap().is_durable);
+        update(&mut one, false).unwrap();
+        fold::fold(&one.path, false, Duration::from_secs(1)).unwrap();
+        let snapshot = Snapshot::take(&one.path).unwrap().unwrap();
+        assert!(snapshot.log.unwrap().header.is_durable);
+        update(&mut one, false).unwrap();
+        update(&mut two, true).unwrap();
+        assert_eq!(read(&one.path).unwrap().unwrap().matches('0').count(), 5);
+    }
+
+    #[test]
+    fn using_it_in_the_wrong_order_is_an_error() {
+        let (_directory, mut journal) = journal(false);
+        assert!(journal.since().is_err());
+        assert!(journal.append("[]", false).is_err());
+        assert!(journal.replace("[]").is_err());
+        assert!(journal.try_lock().unwrap());
+        assert!(journal.append("[]", false).is_err());
+    }
 }

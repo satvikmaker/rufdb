@@ -65,6 +65,14 @@ impl FileId {
             Err(e) => Err(Error::io(Operation::Read, path, e)),
         }
     }
+
+    /// Whether everything written since `time` has another id. Some file systems
+    /// have clocks that tick once in two seconds.
+    pub(crate) fn tells_changes_since(&self, time: SystemTime) -> bool {
+        let time = time.duration_since(UNIX_EPOCH).unwrap_or_default();
+        let ticks = Duration::from_secs(2);
+        self.modified < time.saturating_sub(ticks).as_nanos() as u64
+    }
 }
 
 /// How sure to be that what was written survives a power cut.
@@ -110,8 +118,10 @@ pub(crate) struct Staged<'a> {
 
 impl<'a> Staged<'a> {
     pub(crate) fn new(target: &'a Path, text: &str, flush: Flush) -> Result<Self, Error> {
-        let random = RandomState::new().hash_one(());
-        let staging = sibling(Operation::Write, target, &format!("{random:016x}.tmp"))?;
+        // A forked process has the same random numbers as its parent.
+        let (process, random) = (process(), RandomState::new().hash_one(()));
+        let suffix = format!("{process:08x}{random:016x}{STAGED}");
+        let staging = sibling(Operation::Write, target, &suffix)?;
         let permissions = permissions(target)?;
 
         let mut options = OpenOptions::new();
@@ -171,6 +181,29 @@ impl Drop for Staged<'_> {
         if let Some(staging) = &self.staging {
             // Whatever stopped it is the error worth reporting.
             let _ = fs::remove_file(staging);
+        }
+    }
+}
+
+const STAGED: &str = ".tmp";
+
+/// Delete what programs left behind that were killed while they wrote this file.
+/// To be used with the lock. Even so, others can be about to fold a journal, and
+/// then have to start again.
+pub(crate) fn remove_staged(target: &Path) {
+    let (Some(name), Ok(entries)) = (target.file_name(), fs::read_dir(directory(target))) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let file = entry.file_name();
+        let is_staged = || {
+            let rest = file.as_encoded_bytes().strip_prefix(b".")?;
+            let rest = rest.strip_prefix(name.as_encoded_bytes())?;
+            let random = rest.strip_prefix(b".")?.strip_suffix(STAGED.as_bytes())?;
+            Some(random.len() >= 16 && random.iter().all(u8::is_ascii_hexdigit))
+        };
+        if is_staged() == Some(true) {
+            let _ = fs::remove_file(entry.path());
         }
     }
 }
@@ -235,10 +268,58 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
 ///
 /// Where the system tells whether an open file still has a name, whoever is
 /// last deletes it. That can leave somebody with the lock of a file that is
-/// gone, so [`try_lock`](Self::try_lock) and [`lock`](Self::lock) make sure
-/// that it is not.
+/// gone, so all who take the lock make sure that it is not.
 #[derive(Debug, Clone)]
-pub(crate) struct LockFile(Arc<File>);
+pub(crate) struct LockFile(Arc<Locked>);
+
+#[derive(Debug)]
+pub(crate) struct Locked {
+    file: File,
+    /// The process that opened it.
+    process: u32,
+}
+
+impl Drop for Locked {
+    /// Closing the file does not release the lock if a process that was forked
+    /// meanwhile has it open too. That process must not release it either.
+    fn drop(&mut self) {
+        if self.process == process() {
+            let _ = self.file.unlock();
+        }
+    }
+}
+
+/// The lock for a write that is not a part of a transaction.
+#[derive(Debug)]
+pub(crate) enum WriteLock {
+    /// Of the transaction that it is a part of after all.
+    Transaction(LockFile),
+    Own(LockFile),
+    /// Some network drives have no locks, and so no transactions either.
+    Impossible,
+}
+
+impl WriteLock {
+    /// Unless somebody else has it.
+    pub(crate) fn try_new(path: &Path) -> Result<Option<Self>, Error> {
+        let mut lock = None;
+        let result = LockFile::try_lock(path, &mut lock);
+        Self::or_impossible(result.map(|is_locked| lock.filter(|_| is_locked)))
+    }
+
+    pub(crate) fn wait(path: &Path) -> Result<Self, Error> {
+        let lock = Self::or_impossible(LockFile::lock(path).map(Some))?;
+        Ok(lock.expect("it waited until it had it"))
+    }
+
+    fn or_impossible(lock: Result<Option<LockFile>, Error>) -> Result<Option<Self>, Error> {
+        match lock {
+            Ok(lock) => Ok(lock.map(Self::Own)),
+            Err(e) if e.io_kind() == Some(ErrorKind::Unsupported) => Ok(Some(Self::Impossible)),
+            Err(e) => Err(e),
+        }
+    }
+}
 
 impl LockFile {
     pub(crate) fn path(path: &Path) -> Result<PathBuf, Error> {
@@ -250,11 +331,15 @@ impl LockFile {
         // Windows only locks a file that is open for reading or writing.
         options.create(true).truncate(false).write(true);
         let file = open_sibling(Operation::Lock, &Self::path(path)?, &options)?;
-        Ok(Self(Arc::new(file)))
+        let process = process();
+        Ok(Self(Arc::new(Locked { file, process })))
     }
 
     /// Take the lock, unless somebody else has it. `cached` is the lock file, if
     /// it was opened before. It is replaced if it is gone.
+    ///
+    /// This is a part of every small change. So it does not notice that the
+    /// directory was moved: see [`is_at`](Self::is_at).
     pub(crate) fn try_lock(path: &Path, cached: &mut Option<Self>) -> Result<bool, Error> {
         Self::acquire(path, cached, |file| match file.try_lock() {
             Ok(()) => Ok(true),
@@ -270,9 +355,18 @@ impl LockFile {
     /// to the caller, because Python has to run its signal handlers before it
     /// goes on.
     pub(crate) fn lock(path: &Path) -> Result<Self, Error> {
-        let mut file = None;
-        Self::acquire(path, &mut file, |file| file.lock().map(|()| true))?;
-        Ok(file.expect("it was opened to lock it"))
+        let mut attempts = 0;
+        loop {
+            let mut file = None;
+            Self::acquire(path, &mut file, |file| file.lock().map(|()| true))?;
+            let file = file.expect("it was opened to lock it");
+            attempts += 1;
+            // It can have been a long wait. And there may be a file system where
+            // this is never so.
+            if attempts == 5 || file.is_at(path)? {
+                return Ok(file);
+            }
+        }
     }
 
     /// Like [`lock`](Self::lock), but give up after a while.
@@ -291,14 +385,15 @@ impl LockFile {
     }
 
     /// For an adapter, to know the lock of its own transaction.
-    pub(crate) fn remember_in(&self, place: &Mutex<Weak<File>>) {
+    pub(crate) fn remember_in(&self, place: &Mutex<Weak<Locked>>) {
         *place.lock().unwrap_or_else(|e| e.into_inner()) = Arc::downgrade(&self.0);
     }
 
-    /// The lock that was remembered, if somebody still holds it.
-    pub(crate) fn upgrade(place: &Mutex<Weak<File>>) -> Option<Self> {
+    /// The lock that was remembered, if this process still holds it.
+    pub(crate) fn upgrade(place: &Mutex<Weak<Locked>>) -> Option<Self> {
         let place = place.lock().unwrap_or_else(|e| e.into_inner());
-        place.upgrade().map(Self)
+        let locked = place.upgrade()?;
+        (locked.process == process()).then_some(Self(locked))
     }
 
     fn acquire(
@@ -312,18 +407,25 @@ impl LockFile {
                 None => cached.insert(Self::open(path)?),
             };
             let failed = |e| Error::io(Operation::Lock, &Self::path(path).unwrap_or_default(), e);
-            if !lock(&file.0).map_err(failed)? {
+            if !lock(&file.0.file).map_err(failed)? {
                 return Ok(false);
             }
-            if Links::of(&file.0).map_err(failed)?.has_name {
+            if Links::of(&file.0.file).map_err(failed)?.has_name {
                 return Ok(true);
             }
             *cached = None;
         }
     }
 
+    /// Whether this is still the lock file of `path`. If the directory was moved,
+    /// it is the one of a file that is somewhere else now.
+    pub(crate) fn is_at(&self, path: &Path) -> Result<bool, Error> {
+        is_at(&self.0.file, &Self::path(path)?, Operation::Lock)
+    }
+
     pub(crate) fn unlock(&self) -> Result<(), Error> {
         self.0
+            .file
             .unlock()
             .map_err(|e| Error::io(Operation::Lock, Path::new(""), e))
     }
@@ -337,6 +439,15 @@ impl LockFile {
     }
 }
 
+/// The number of this process, where there are any.
+fn process() -> u32 {
+    if cfg!(any(unix, windows)) {
+        std::process::id()
+    } else {
+        0
+    }
+}
+
 /// How long an open file is, and whether it can still be found in a directory.
 ///
 /// Every change to a database asks for this just before it writes. `std` would
@@ -347,32 +458,71 @@ pub(crate) struct Links {
     pub length: u64,
     /// Always, as far as Rust can tell, on systems other than Unix.
     pub has_name: bool,
+    /// The device, and which file it is there. `None` if Rust cannot tell.
+    identity: Option<(u64, u64)>,
 }
 
 impl Links {
     pub(crate) fn of(file: &File) -> io::Result<Self> {
         #[cfg(target_os = "linux")]
-        {
-            use rustix::fs::{AtFlags, StatxFlags, statx};
-            let wanted = StatxFlags::SIZE | StatxFlags::NLINK;
-            // Old kernels do not have it, and some sandboxes do not allow it.
-            if let Ok(found) = statx(file, "", AtFlags::EMPTY_PATH, wanted)
-                && StatxFlags::from_bits_retain(found.stx_mask).contains(wanted)
-            {
-                return Ok(Self {
-                    length: found.stx_size,
-                    has_name: found.stx_nlink > 0,
-                });
-            }
+        if let Some(links) = Self::statx(file, "", rustix::fs::AtFlags::EMPTY_PATH) {
+            return Ok(links);
         }
-        let metadata = file.metadata()?;
-        Ok(Self {
+        file.metadata().map(|metadata| Self::new(&metadata))
+    }
+
+    fn at(path: &Path) -> io::Result<Self> {
+        #[cfg(target_os = "linux")]
+        if let Some(links) = Self::statx(rustix::fs::CWD, path, rustix::fs::AtFlags::empty()) {
+            return Ok(links);
+        }
+        fs::metadata(path).map(|metadata| Self::new(&metadata))
+    }
+
+    /// Old kernels do not have it, and some sandboxes do not allow it.
+    #[cfg(target_os = "linux")]
+    fn statx(
+        directory: impl std::os::fd::AsFd,
+        path: impl rustix::path::Arg,
+        flags: rustix::fs::AtFlags,
+    ) -> Option<Self> {
+        use rustix::fs::StatxFlags;
+        let wanted = StatxFlags::SIZE | StatxFlags::NLINK | StatxFlags::INO;
+        let found = rustix::fs::statx(directory, path, flags, wanted).ok()?;
+        let has_all = StatxFlags::from_bits_retain(found.stx_mask).contains(wanted);
+        let device = u64::from(found.stx_dev_major) << 32 | u64::from(found.stx_dev_minor);
+        has_all.then_some(Self {
+            length: found.stx_size,
+            has_name: found.stx_nlink > 0,
+            identity: Some((device, found.stx_ino)),
+        })
+    }
+
+    fn new(metadata: &fs::Metadata) -> Self {
+        #[cfg(unix)]
+        use std::os::unix::fs::MetadataExt;
+        Self {
             length: metadata.len(),
             #[cfg(unix)]
-            has_name: std::os::unix::fs::MetadataExt::nlink(&metadata) > 0,
+            has_name: metadata.nlink() > 0,
             #[cfg(not(unix))]
             has_name: true,
-        })
+            #[cfg(unix)]
+            identity: Some((metadata.dev(), metadata.ino())),
+            #[cfg(not(unix))]
+            identity: None,
+        }
+    }
+}
+
+/// Whether an open file is the one at this path, as far as Rust can tell.
+pub(crate) fn is_at(file: &File, path: &Path, op: Operation) -> Result<bool, Error> {
+    let error = |e| Error::io(op, path, e);
+    let here = Links::of(file).map_err(error)?.identity;
+    match Links::at(path) {
+        Ok(there) => Ok(here == there.identity),
+        Err(e) if e.kind() == ErrorKind::NotFound => Ok(false),
+        Err(e) => Err(error(e)),
     }
 }
 

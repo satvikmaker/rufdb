@@ -8,6 +8,7 @@ import path from 'node:path'
 import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
+import lodash from 'lodash'
 import { JSONFile, JSONFileSync, Low, Memory, RufDB, RufDBSync } from 'rufdb'
 
 import { readJSON, temporaryFile } from './helpers.js'
@@ -496,4 +497,209 @@ test('a polluted prototype does not get into the data', async t => {
     delete Object.prototype.polluted
   }
   assert.deepEqual(db.data, { a: { b: 1 }, c: { d: [1] } })
+})
+
+test('an array is only ever as long as it says', () => {
+  const file = temporaryFile()
+  const db = openSync(file, { list: [1, 2, 3], other: [1, 2, 3] })
+  for (const length of [-1, 1.5, NaN, 'many', 2 ** 32]) {
+    assert.throws(() => db.update(({ list }) => (list.length = length)), RangeError)
+  }
+  assert.throws(() => db.update(({ list }) => (list.length = 4)), /cannot be made longer/)
+  db.update(({ list }) => (list.length = '1'))
+  assert.deepEqual(db.data, { list: [1], other: [1, 2, 3] })
+  assert.deepEqual(stored(file), db.data)
+})
+
+test('data can be read while it is changed', async () => {
+  const file = temporaryFile()
+  const change = data => {
+    data.n++
+    data.list.push({ n: 1 })
+    data.list.reverse()
+    data.list[0].n = 5
+    delete data.old
+    data.new = [1]
+  }
+  const before = { n: 0, list: [{ n: 0 }], old: {} }
+  const after = { n: 1, list: [{ n: 5 }, { n: 0 }], new: [1] }
+  const db = openSync(file, before)
+  db.write()
+  const read = data => {
+    change(data)
+    assert.deepEqual(db.data, before)
+    // The drafts are still of the same data.
+    assert.deepEqual(data.list.pop(), { n: 0 })
+    data.list.push({ n: 0 })
+  }
+  assert.throws(() =>
+    db.update(data => {
+      read(data)
+      throw new Error('stop')
+    })
+  )
+  assert.deepEqual(db.data, before)
+  // Nothing has been looked at in this one before.
+  const other = open(file)
+  await other.update(async data => {
+    change(data)
+    await sleep(1)
+    assert.deepEqual(other.data, before)
+  })
+  assert.deepEqual(other.data, after)
+  assert.deepEqual(stored(file), after)
+})
+
+test('the adapter can be replaced at any moment', async () => {
+  const [first, second] = [temporaryFile(), temporaryFile()]
+  const db = open(first, { n: 0 }, { durable: true })
+  const updates = [
+    db.update(async data => {
+      await sleep(5)
+      data.n++
+    })
+  ]
+  await sleep(1)
+  db.adapter = new JSONFile(second, { durable: true })
+  updates.push(db.update(data => void (data.n += 10)))
+  await Promise.all(updates)
+  assert.deepEqual([stored(first), stored(second)], [{ n: 1 }, { n: 11 }])
+
+  const update = db.update(async data => {
+    await sleep(5)
+    data.n++
+  })
+  await sleep(1)
+  db.adapter = new Memory()
+  await update
+  assert.deepEqual(stored(second), { n: 12 })
+  await db.update(data => data.n++)
+  assert.deepEqual([db.data, stored(second)], [{ n: 13 }, { n: 12 }])
+
+  let finish
+  const written = []
+  const slow = name => ({
+    read: () => new Promise(resolve => (finish = () => resolve({ n: 0 }))),
+    write: async data => void written.push([name, data.n])
+  })
+  db.adapter = slow('a')
+  const last = db.update(data => data.n++)
+  await sleep(1)
+  db.adapter = slow('b')
+  finish()
+  await last
+  assert.deepEqual(written, [['a', 1]])
+})
+
+test('data that is assigned during an update is what write stores', async () => {
+  const file = temporaryFile()
+  const db = open(file, { n: 0 })
+  const update = db.update(async data => {
+    await sleep(5)
+    data.n++
+  })
+  await sleep(1)
+  db.data = { n: 100 }
+  const write = db.write()
+  await update
+  assert.deepEqual(stored(file), { n: 1 })
+  await write
+  assert.deepEqual([db.data, stored(file)], [{ n: 100 }, { n: 100 }])
+
+  // Without that, the next update starts from what is stored.
+  db.data = { n: 7 }
+  await db.update(data => data.n++)
+  assert.deepEqual([db.data, stored(file)], [{ n: 101 }, { n: 101 }])
+  // And `read` always gets what is stored.
+  const read = db.read()
+  db.data = { n: 7 }
+  await read
+  assert.deepEqual(db.data, { n: 101 })
+})
+
+test('what a comparison changes is stored as well', () => {
+  const file = temporaryFile()
+  const db = openSync(file, { list: [{ n: 3 }, { n: 1 }, { n: 2 }], names: ['b', 'a', null, 10, 9] })
+  db.update(({ list, names }) => {
+    list.sort((a, b) => {
+      a.seen = b.seen = true
+      return a.n - b.n
+    })
+    names.sort()
+    names.sort((a, b) => (typeof a === 'number' ? 0 : 1) - (typeof b === 'number' ? 0 : 1))
+  })
+  const list = [1, 2, 3].map(n => ({ n, seen: true }))
+  assert.deepEqual(stored(file), { list, names: [10, 9, 'a', 'b', null] })
+  assert.deepEqual(db.data, stored(file))
+})
+
+test('many items can be added and removed at once', () => {
+  const file = temporaryFile()
+  const numbers = Array.from({ length: 100_000 }, (_, i) => i)
+  const db = openSync(file, { numbers })
+  db.write()
+  db.data
+  const started = Date.now()
+  const change = ({ numbers }) => {
+    numbers.splice(0, 50_000)
+    numbers.splice(10, 0, ...numbers.slice(0, 40_000))
+    for (let i = 0; i < 300; i++) numbers.unshift(numbers.shift() + 1)
+  }
+  assert.throws(() =>
+    db.update(data => {
+      change(data)
+      throw new Error('stop')
+    })
+  )
+  assert.deepEqual(db.data, { numbers })
+  db.update(change)
+  const expected = { numbers: [...numbers] }
+  change(expected)
+  assert.deepEqual(db.data, expected)
+  assert.deepEqual(stored(file), expected)
+  // With one step for each item, it is over a minute.
+  assert.ok(Date.now() - started < 10_000)
+
+  // Many small ones, and then an error.
+  assert.throws(() =>
+    db.update(data => {
+      data.first = 1
+      data.numbers[0] = 'x'
+      for (let i = 0; i < 150; i++) data.numbers.splice(i, 1, { i }, i)
+      data.numbers[0].i = 'y'
+      data.numbers.reverse()
+      throw new Error('stop')
+    })
+  )
+  db.update(data => (data.last = 1))
+  assert.deepEqual(stored(file), { ...expected, last: 1 })
+})
+
+test('libraries can remove items', () => {
+  const file = temporaryFile()
+  const list = [1, 2, 3, 4, 5, 6].map(n => ({ n }))
+  const db = openSync(file, { list })
+  const removed = db.transaction(data => lodash.remove(data.list, ({ n }) => n % 2 === 0).map(({ n }) => n))
+  assert.deepEqual(removed, [2, 4, 6])
+  db.update(data => void lodash.pullAt(data.list, [0]))
+  assert.deepEqual(db.data, { list: [{ n: 3 }, { n: 5 }] })
+  db.update(data => void Array.prototype.splice.call(data.list, 0, 2, { n: 7 }))
+  assert.deepEqual(db.data, { list: [{ n: 7 }] })
+  assert.deepEqual(stored(file), db.data)
+  // As JSON has it.
+  db.update(data => delete data.list[0])
+  assert.deepEqual(stored(file), { list: [null] })
+  assert.throws(() => db.update(data => (data.list.push(1, 2), delete data.list[0])), /holes/)
+})
+
+test('what JSON makes of a value is what is stored', () => {
+  const file = temporaryFile()
+  const db = openSync(file)
+  // The first update of a new file writes all of it.
+  db.write()
+  const hidden = Object.defineProperty({ n: 1 }, 'toJSON', { value: () => 'hidden' })
+  db.update(data => Object.assign(data, { raw: JSON.rawJSON('1.50'), hidden, list: [hidden] }))
+  assert.deepEqual(db.data, { raw: 1.5, hidden: 'hidden', list: ['hidden'] })
+  assert.match(fs.readFileSync(journalOf(file), 'utf8'), /1\.50/)
+  assert.deepEqual(stored(file), db.data)
 })

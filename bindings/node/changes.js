@@ -53,6 +53,7 @@ function copyPlain(value, depth) {
   if (typeof value !== 'object' || depth === 0) return NOT_PLAIN
   // A draft of the same data: no need to go through it.
   const source = value[TARGET] ?? value
+  if (typeof source.toJSON === 'function') return NOT_PLAIN
   if (Array.isArray(source)) {
     const items = []
     for (let i = 0; i < source.length; i++) {
@@ -60,10 +61,10 @@ function copyPlain(value, depth) {
       if (item === NOT_PLAIN) return NOT_PLAIN
       items.push(item)
     }
-    return typeof source.toJSON === 'function' ? NOT_PLAIN : items
+    return items
   }
   const prototype = Object.getPrototypeOf(source)
-  if (prototype !== Object.prototype && prototype !== null) return NOT_PLAIN
+  if (prototype !== Object.prototype && (prototype !== null || JSON.isRawJSON?.(source))) return NOT_PLAIN
   const members = {}
   for (const key of Object.keys(source)) {
     const member = copyPlain(source[key], depth - 1)
@@ -118,16 +119,41 @@ const isIndex = key => /^(?:0|[1-9]\d*)$/.test(key)
 /** Up to here, looking through a list is faster than a `Map`. */
 const FEW = 8
 
+/** Give a container these contents again. */
+function restore(container, contents) {
+  if (Array.isArray(container)) {
+    container.length = 0
+    for (const item of contents) container.push(item)
+  } else {
+    for (const key of Object.keys(container)) delete container[key]
+    for (const key of Object.keys(contents)) setOwn(container, key, contents[key])
+  }
+}
+
+/** Put items in the middle of an array, however many there are. */
+function insert(array, at, items) {
+  const rest = array.splice(at)
+  for (const item of items) array.push(item)
+  for (const item of rest) array.push(item)
+}
+
+// Removing one item of an array moves all that come after it. Up to here, that is
+// faster than writing everything.
+const MANY = 100
+const MANY_MOVES = 5_000_000
+
 /** What is changed in one update, and the drafts that it is changed through. */
 export class Changes {
   constructor(root) {
     // `{ op, path, key, json, stored, container, before, isOrder }`, where `path`
     // leads to `container`, and `json` is what `stored` was at that moment.
     this.operations = []
-    /** Whether there was a change that a patch cannot say. */
+    /** Whether everything has to be written: a patch cannot say it, or not well. */
     this.isRewritten = false
-    /** Whether that is the order of the data itself, an array. */
-    this.isReordered = false
+    /** How many items of arrays had to move. */
+    this.moves = 0
+    /** Arrays with many changes, as they were when there started to be many. */
+    this.snapshots = undefined
     this.hasEnded = false
     this.nodes = []
     this.nodeOf = undefined
@@ -174,6 +200,8 @@ export class Changes {
 
   /** The changes as a JSON Patch. */
   toPatch() {
+    if (this.moves > MANY_MOVES && this.operations.length > MANY) this.isRewritten = true
+    if (this.isRewritten) return ''
     let patch = ''
     for (const { op, path, key, json } of this.operations) {
       patch += patch === '' ? '[{"op":"' : ',{"op":"'
@@ -205,12 +233,30 @@ export class Changes {
     }
   }
 
+  /** Do something as if nothing had been changed yet. */
+  without(step) {
+    const now = new Map()
+    for (const { container } of this.operations) {
+      if (!now.has(container)) now.set(container, Array.isArray(container) ? container.slice() : { ...container })
+    }
+    this.undo()
+    try {
+      return step()
+    } finally {
+      for (const [container, contents] of now) restore(container, contents)
+    }
+  }
+
   /** Returns whether all is as it was, with the names in the same order. */
   undo() {
-    this.hasEnded = true
     let isInOrder = true
+    const { snapshots } = this
+    if (snapshots !== undefined) {
+      for (const [container, { items }] of snapshots) restore(container, items)
+    }
     for (let i = this.operations.length - 1; i >= 0; i--) {
       const { op, key, container, before, isOrder } = this.operations[i]
+      if (snapshots !== undefined && i >= snapshots.get(container)?.at) continue
       if (isOrder) before.forEach((value, i) => (container[i] = value))
       else if (op === 'replace') container[key] = before
       else if (Array.isArray(container)) {
@@ -329,6 +375,11 @@ class ObjectDraft extends Draft {
 }
 
 class ArrayDraft extends Draft {
+  /** How many times items were added or removed. */
+  count = 0
+  /** All from here on were deleted, one by one: see `deleteProperty`. */
+  holes = undefined
+
   get(target, key) {
     if (key === TARGET) return target
     const value = target[key]
@@ -341,8 +392,11 @@ class ArrayDraft extends Draft {
 
   set(target, key, value) {
     if (key === 'length') {
-      if (!(value <= target.length)) fail('an array cannot be made longer without values')
-      this.splice(value, target.length - value, [])
+      const length = Number(value)
+      // As for any array.
+      if (length !== length >>> 0) throw new RangeError('Invalid array length')
+      if (length > target.length) fail('an array cannot be made longer without values')
+      this.splice(length, target.length - length, [])
       return true
     }
     if (typeof key === 'symbol' || !isIndex(key)) refuse()
@@ -357,12 +411,23 @@ class ArrayDraft extends Draft {
     const { json, stored } = encodeItem(value)
     const path = this.changes.pathOf(this)
     target[at] = stored
+    this.holes = undefined
     this.note('replace', path, at, json, stored, before)
     return true
   }
 
-  deleteProperty() {
-    return fail('JSON has no arrays with holes: use splice() to remove an item')
+  // The methods of arrays, when they are called on a proxy by a library, delete
+  // the last items one by one, and then make the array shorter.
+  deleteProperty(target, key) {
+    if (typeof key === 'symbol' || !Object.hasOwn(target, key)) return true
+    const at = Number(key)
+    if (at !== (this.holes ?? target.length) - 1) {
+      fail('JSON has no arrays with holes: use splice() to remove an item')
+    }
+    // What JSON has for a hole, in case it stays.
+    this.set(target, key, null)
+    this.holes = at
+    return true
   }
 
   /** Returns the removed items, which are not in the data any more. */
@@ -371,17 +436,23 @@ class ArrayDraft extends Draft {
     const path = this.changes.pathOf(this)
     // First, because it can fail.
     const items = values.map(encodeItem)
+    this.holes = undefined
+    this.count += count + items.length
+    this.changes.moves += (count + items.length) * (target.length - start - count)
+    if (this.count > MANY) {
+      this.changes.snapshots ??= new Map()
+      const { snapshots, operations } = this.changes
+      if (!snapshots.has(target)) snapshots.set(target, { at: operations.length, items: target.slice() })
+    }
     const removed = count > 0 ? target.splice(start, count) : []
     // From the last one, so that nothing moves that is removed next.
     for (let i = count - 1; i >= 0; i--) {
       this.note('remove', path, start + i, undefined, undefined, removed[i])
     }
-    items.forEach(({ json, stored }, i) => {
-      const at = start + i
-      if (at === target.length) target.push(stored)
-      else target.splice(at, 0, stored)
-      this.note('add', path, at, json, stored, undefined)
-    })
+    if (start === target.length) for (const { stored } of items) target.push(stored)
+    else if (items.length === 1) target.splice(start, 0, items[0].stored)
+    else if (items.length > 1) insert(target, start, items.map(({ stored }) => stored))
+    items.forEach(({ json, stored }, i) => this.note('add', path, start + i, json, stored, undefined))
     return removed
   }
 
@@ -391,8 +462,9 @@ class ArrayDraft extends Draft {
     const path = changes.pathOf(this)
     const before = [...target]
     change(target)
+    this.holes = undefined
     const isRoot = path.length === 0
-    if (isRoot) changes.isRewritten = changes.isReordered = true
+    if (isRoot) changes.isRewritten = true
     changes.operations.push({
       // To all others it is another array.
       op: 'replace',
@@ -451,7 +523,14 @@ const METHODS = {
     return copy(draft.splice(start, count, args.slice(2)))
   },
 
-  sort: (draft, compare) => draft.rearrange(items => items.sort(compare)),
+  sort(draft, compare) {
+    if (typeof compare !== 'function') return draft.rearrange(items => items.sort(compare))
+    // What `compare` gets is not to be changed without anybody knowing either.
+    const drafts = draft.target.map((item, i) => draft.child(item, i))
+    drafts.sort(compare)
+    return draft.rearrange(items => drafts.forEach((item, i) => (items[i] = item?.[TARGET] ?? item)))
+  },
+
   reverse: draft => draft.rearrange(items => items.reverse()),
 
   forEach(draft, fn, self) {

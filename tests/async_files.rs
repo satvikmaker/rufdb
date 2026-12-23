@@ -8,7 +8,7 @@ use futures_util::future::join_all;
 use rufdb::adapters::{DataFile, JsonFile, TextFile};
 use rufdb::{Adapter, Error, Operation, RufDB};
 use tempfile::tempdir;
-use tokio::runtime::Runtime;
+use tokio::runtime::{Builder, Runtime};
 use tokio::time::timeout;
 
 #[tokio::test(flavor = "multi_thread")]
@@ -88,8 +88,8 @@ async fn an_abandoned_write_never_lands_on_a_later_one() {
     assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
 }
 
-/// The first write to run takes the newest text with it. If it fails to start,
-/// the write whose text that was has to say that it did not happen.
+/// The first write to run writes the newest text. If it fails to start, that is
+/// left to the write whose text it was.
 #[test]
 fn a_write_whose_runtime_has_shut_down_is_an_error() {
     let dir = tempdir().unwrap();
@@ -103,10 +103,8 @@ fn a_write_whose_runtime_has_shut_down_is_an_error() {
     assert!(error.contains("runtime shut down"), "{error}");
 
     let runtime = Runtime::new().unwrap();
-    let error = runtime.block_on(second).unwrap_err().to_string();
-    assert!(error.starts_with("not written"), "{error}");
-    assert_eq!(runtime.block_on(file.read()).unwrap(), None);
-
+    runtime.block_on(second).unwrap();
+    assert_eq!(runtime.block_on(file.read()).unwrap().unwrap(), "2");
     runtime.block_on(file.write_owned("3".into())).unwrap();
     assert_eq!(runtime.block_on(file.read()).unwrap().unwrap(), "3");
 }
@@ -120,6 +118,70 @@ async fn a_panic_in_a_closure_is_not_turned_into_an_error() {
     let parse = |_: &str| -> Result<String, Error> { panic!("a bug in parse") };
     let file = DataFile::new(&path, parse, |s| Ok(s.clone()));
     let _ = file.read().await;
+}
+
+/// Tokio has a limited number of threads for blocking work. If all of them wait
+/// for the transaction to end, it cannot.
+#[test]
+fn writes_that_wait_leave_threads_for_the_transaction_they_wait_for() {
+    let threads = 3;
+    let runtime = Builder::new_multi_thread()
+        .worker_threads(2)
+        .max_blocking_threads(threads)
+        .enable_all()
+        .build()
+        .unwrap();
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    runtime.block_on(async {
+        let file = TextFile::new(&path);
+        let guard = file.lock().await.unwrap();
+        let others = (0..2 * threads).map(|_| {
+            let write = TextFile::new(&path).write_owned("other".into());
+            tokio::spawn(write)
+        });
+        let others: Vec<_> = others.collect();
+        tokio::time::sleep(Duration::from_millis(100)).await;
+
+        let transaction = async {
+            assert_eq!(file.read().await.unwrap(), None);
+            file.write(&"transaction".into()).await.unwrap();
+            assert_eq!(file.read().await.unwrap().unwrap(), "transaction");
+        };
+        timeout(Duration::from_secs(20), transaction).await.unwrap();
+        drop(guard);
+        for other in others {
+            other.await.unwrap().unwrap();
+        }
+        assert_eq!(file.read().await.unwrap().unwrap(), "other");
+        assert_eq!(fs::read_dir(dir.path()).unwrap().count(), 1);
+    });
+}
+
+/// The write waits for somebody else, and then a transaction of the same adapter
+/// gets the lock first.
+#[tokio::test(flavor = "multi_thread")]
+async fn a_transaction_can_wait_for_a_write_that_came_before_it() {
+    let dir = tempdir().unwrap();
+    let path = dir.path().join("db");
+    let file = TextFile::new(&path);
+    let other = TextFile::new(&path).lock().await.unwrap();
+    let transaction = tokio::spawn({
+        let file = file.clone();
+        async move { file.lock().await.unwrap() }
+    });
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    let write = tokio::spawn(file.write_owned("before".into()));
+    tokio::time::sleep(Duration::from_millis(50)).await;
+    drop(other);
+
+    let rest = async {
+        let _guard = transaction.await.unwrap();
+        write.await.unwrap().unwrap();
+        file.write(&"after".into()).await.unwrap();
+    };
+    timeout(Duration::from_secs(20), rest).await.unwrap();
+    assert_eq!(file.read().await.unwrap().unwrap(), "after");
 }
 
 #[tokio::test(flavor = "multi_thread")]

@@ -259,7 +259,7 @@ mod unix {
             let error = file.write(&"new".into()).unwrap_err();
             assert_eq!(error.io_kind(), Some(ErrorKind::PermissionDenied));
             assert_eq!(error.path().unwrap().parent(), Some(dir.path()));
-            assert!(error.to_string().contains("failed to create "), "{error}");
+            assert!(error.to_string().contains("failed to lock "), "{error}");
 
             let new = dir.path().join("new");
             let file = TextFileSync::new(new.join("db"));

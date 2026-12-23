@@ -7,7 +7,7 @@ use std::sync::{Arc, Condvar, Mutex, MutexGuard, Weak};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use super::fold::{finish, fold};
+use super::fold::{finish, fold, sweep};
 use crate::error::Error;
 
 /// How long a change can be missing from the JSON file.
@@ -39,6 +39,8 @@ pub(super) struct Job {
     durable: bool,
     /// Whether there were changes since the last fold began.
     work: AtomicBool,
+    /// Whether to look for files that a program left behind when it was killed.
+    has_leftovers: AtomicBool,
     state: Mutex<State>,
     changed: Condvar,
 }
@@ -66,6 +68,7 @@ impl Job {
             path,
             durable,
             work: AtomicBool::new(false),
+            has_leftovers: AtomicBool::new(false),
             state: Mutex::new(State {
                 thread: Thread::None,
                 file: Weak::new(),
@@ -95,6 +98,13 @@ impl Job {
 
     fn leave(&self) {
         locked(&JOBS).retain(|job| !std::ptr::eq(&**job, self));
+    }
+
+    /// There are changes that somebody else made. If that program was killed, it
+    /// can have been while it folded them.
+    pub(super) fn there_is_work_of_others(self: &Arc<Self>) {
+        self.has_leftovers.store(true, Ordering::Release);
+        self.there_is_work();
     }
 
     pub(super) fn there_is_work(self: &Arc<Self>) {
@@ -147,6 +157,9 @@ impl Job {
             let started = Instant::now();
             if matches!(fold(&self.path, self.durable, PATIENCE), Ok(true)) {
                 delay = DELAY.max(started.elapsed() * SHARE);
+                if self.has_leftovers.swap(false, Ordering::AcqRel) {
+                    let _ = sweep(&self.path, PATIENCE);
+                }
             } else {
                 // The changes are safe in the journal. Try again: a disk does
                 // not stay full. If it does, `finish` says so.
@@ -181,7 +194,8 @@ impl Job {
         self.work.store(false, Ordering::Release);
         self.leave();
         drop(state);
-        finish(&self.path, self.durable, patience)
+        let has_leftovers = self.has_leftovers.swap(false, Ordering::AcqRel);
+        finish(&self.path, self.durable, patience, has_leftovers)
     }
 }
 

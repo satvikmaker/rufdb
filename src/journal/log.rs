@@ -2,9 +2,8 @@
 //!
 //! Every line has a position, which only grows. The header says which position
 //! the first line has, and up to which position the changes are already in the
-//! JSON file. It says that for the last two versions of the JSON file, so that
-//! it can be written before the JSON file is replaced, and is right both before
-//! and after.
+//! JSON file. While the JSON file is being replaced, it says that for both
+//! versions, so that it is right before and after.
 
 use std::fs::File;
 use std::io;
@@ -15,7 +14,7 @@ use xxhash_rust::xxh3::xxh3_64_with_seed;
 use crate::fs::{FileId, Links};
 
 const MAGIC: &str = "rufdb-journal-1";
-const FIELDS: usize = 13;
+const FIELDS: usize = 14;
 const FIELD: usize = 1 + 16;
 /// The magic, the fields, and a newline.
 pub(super) const HEADER: u64 = (MAGIC.len() + FIELDS * FIELD + 1) as u64;
@@ -50,8 +49,11 @@ impl Base {
 pub(super) struct Header {
     /// Another one each time that the changes start over.
     pub epoch: u64,
+    /// Whether somebody relies on it to survive a power cut. Then nobody may
+    /// replace the JSON file in a way that does not.
+    pub is_durable: bool,
     /// The position of the first line.
-    start: u64,
+    pub start: u64,
     bases: [Base; 2],
 }
 
@@ -59,6 +61,7 @@ impl Header {
     pub(super) fn new(epoch: u64, base: Base) -> Self {
         Self {
             epoch,
+            is_durable: false,
             start: base.at,
             bases: [base, Base::NONE],
         }
@@ -72,7 +75,7 @@ impl Header {
         for number in &mut numbers {
             *number = u64::from_str_radix(words.next()?, 16).ok()?;
         }
-        let [epoch, start, bases @ .., _] = numbers;
+        let [epoch, is_durable, start, bases @ .., _] = numbers;
         let base = |[at, hash, inode, length, modified]: [u64; 5]| Base {
             at,
             hash,
@@ -85,6 +88,7 @@ impl Header {
         let (first, second) = bases.split_at(5);
         let header = Self {
             epoch,
+            is_durable: is_durable != 0,
             start,
             bases: [base(first.try_into().ok()?), base(second.try_into().ok()?)],
         };
@@ -103,8 +107,8 @@ impl Header {
         });
         let [first, second] = numbers;
         let text = format!(
-            "{MAGIC} {:016x} {:016x}{first}{second}",
-            self.epoch, self.start
+            "{MAGIC} {:016x} {:016x} {:016x}{first}{second}",
+            self.epoch, self.is_durable as u8, self.start
         );
         let check = xxh3_64_with_seed(text.as_bytes(), 0);
         format!("{text} {check:016x}\n")
@@ -112,12 +116,7 @@ impl Header {
 
     /// Where the line at this position is in the file.
     pub(super) fn offset(&self, at: u64) -> u64 {
-        HEADER + (at - self.start)
-    }
-
-    /// The same, for a journal without the lines before this position.
-    pub(super) fn starting_at(self, start: u64) -> Self {
-        Self { start, ..self }
+        HEADER + at.saturating_sub(self.start)
     }
 
     /// The positions that a journal of this length has.
@@ -130,10 +129,33 @@ impl Header {
         bases.find(|base| *base != Base::NONE && is_it(base))
     }
 
-    /// Say that `next` replaces, or is about to replace, `current`.
-    pub(super) fn with_next(mut self, current: Base, next: Base) -> Self {
-        self.bases = [current, next];
-        self
+    /// The version with these contents. The newest may also be a copy, as long as
+    /// the journal was copied with it. But when it is about to be replaced, the
+    /// one before it has to be the same file: somebody who puts back what was
+    /// there before wants to be rid of the changes.
+    pub(super) fn version(&self, hash: u64, id: FileId) -> Option<Base> {
+        let [first, second] = self.bases;
+        let newest = if second == Base::NONE { first } else { second };
+        self.find(|base| {
+            let is_it = base.id == id || (*base == newest && base.id.length == id.length);
+            base.hash == hash && is_it
+        })
+    }
+
+    /// Say that `next` is about to replace `current`.
+    pub(super) fn before(self, current: Base, next: Base) -> Self {
+        let bases = [current, next];
+        Self { bases, ..self }
+    }
+
+    /// Say that it has. `start` is the position of the first line.
+    pub(super) fn after(self, base: Base, start: u64) -> Self {
+        let bases = [base, Base::NONE];
+        Self {
+            start,
+            bases,
+            ..self
+        }
     }
 }
 
@@ -270,7 +292,8 @@ mod tests {
         assert_eq!(header.find(|base| base.hash == 0), None);
 
         let next = Base { at: 90, ..base };
-        let both = header.with_next(base, next);
+        let mut both = header.before(base, next);
+        both.is_durable = true;
         let longer = both.to_text() + "and a line";
         assert_eq!(Header::parse(longer.as_bytes()), Some(both));
 
@@ -280,6 +303,27 @@ mod tests {
             assert_eq!(Header::parse(&bytes), None);
             assert_eq!(Header::parse(&bytes[..damaged]), None);
         }
+    }
+
+    #[test]
+    fn only_the_newest_version_can_be_a_copy() {
+        let id = |inode| FileId { inode, ..ID };
+        let base = |at, hash, inode| Base {
+            at,
+            hash,
+            id: id(inode),
+        };
+        let (old, new) = (base(0, 1, 1), base(9, 2, 2));
+        let header = Header::new(3, old);
+        assert_eq!(header.version(1, id(7)), Some(old));
+        let header = header.before(old, new);
+        assert_eq!(header.version(1, id(1)), Some(old));
+        assert_eq!(header.version(1, id(7)), None);
+        assert_eq!(header.version(2, id(7)), Some(new));
+        let header = header.after(new, 9);
+        assert_eq!(header.version(1, id(1)), None);
+        assert_eq!(header.version(2, id(7)), Some(new));
+        assert_eq!(header.offset(0), HEADER);
     }
 
     #[test]

@@ -45,6 +45,8 @@ const WRITES_ALL = Symbol('writes all')
 // The data of a database, and the journal that its changes go to, if it is in a
 // JSON file. `RufDB` and `RufDBSync` take the same steps, and wait differently.
 class State {
+  /** The journal of the adapter. An update in progress keeps the one it has. */
+  nextJournal
   journal
   /** What the file has. Nobody else sees it, so nobody can change it by mistake. */
   #stored
@@ -54,6 +56,10 @@ class State {
   #isShown = true
   /** Whether it was a copy to begin with. */
   #isCopy = false
+  /** Whether it is from somebody who did not wait for the step in progress. */
+  #isNews = false
+  /** Those of the update in progress. */
+  #changes
 
   constructor(data) {
     this.#shown = data
@@ -61,7 +67,9 @@ class State {
 
   get data() {
     if (!this.#isShown) {
-      this.#shown = copy(this.#stored)
+      const show = () => copy(this.#stored)
+      // An update can still fail, so what it changed is not to be seen.
+      this.#shown = this.#changes === undefined ? show() : this.#changes.without(show)
       this.#isShown = this.#isCopy = true
     }
     return this.#shown
@@ -69,11 +77,23 @@ class State {
 
   set data(data) {
     this.#shown = data
-    this.#isShown = true
+    this.#isShown = this.#isNews = true
     this.#isCopy = false
   }
 
-  /** Take what the journal read. Returns false if nothing is stored yet. */
+  /** Whoever changes or reads the data is about to begin. */
+  start() {
+    this.#isNews = false
+    return (this.journal = this.nextJournal)
+  }
+
+  /** Take what the journal read, as the new data. */
+  read(read) {
+    this.#isNews = false
+    this.load(read)
+  }
+
+  /** The same for an update. Returns false if nothing is stored yet. */
   load(read) {
     try {
       const stored = read && withChanges(parseJSON(read[0], this.journal.path), read[1])
@@ -94,7 +114,7 @@ class State {
   begin(news, read) {
     this.#isMissing = false
     if (news !== undefined) this.#catchUp(news, read)
-    return isObject(this.#stored) ? new Changes(this.#stored) : undefined
+    return (this.#changes = isObject(this.#stored) ? new Changes(this.#stored) : undefined)
   }
 
   #catchUp(news, read) {
@@ -131,28 +151,32 @@ class State {
         this.journal.forget()
         throw error
       }
-      if (changes?.isReordered) this.#hide()
+      if (changes?.isRewritten) this.#hide()
       else if (isChanged && this.#isShown) this.#show(data => changes.applyTo(data))
     } else {
       this.journal.unlock()
     }
     changes?.end()
+    this.#changes = undefined
     return isChanged || this.#isMissing
   }
 
   abort(changes) {
+    this.#changes = undefined
+    changes?.end()
     if (changes?.undo() === false) this.journal.forget()
     this.journal.unlock()
   }
 
   #hide() {
+    if (this.#isNews) return
     this.#shown = undefined
     this.#isShown = false
   }
 
   /** Make the same change to the copy, unless it is something else by now. */
   #show(change) {
-    if (!this.#isShown) return
+    if (!this.#isShown || this.#isNews) return
     try {
       if (this.#isCopy) return void change(this.#shown)
     } catch {
@@ -173,8 +197,6 @@ export class RufDB {
   #adapter
   #state
   #turns = new Turns()
-  #flushing
-  #nextFlush
 
   constructor(adapter, defaultData) {
     checkArguments(adapter, defaultData)
@@ -188,7 +210,7 @@ export class RufDB {
 
   set adapter(adapter) {
     this.#adapter = adapter
-    this.#state.journal = this[WRITES_ALL] ? undefined : journalOf(adapter)
+    this.#state.nextJournal = this[WRITES_ALL] ? undefined : journalOf(adapter)
   }
 
   get data() {
@@ -200,9 +222,8 @@ export class RufDB {
   }
 
   read() {
-    return this.#inTurn(async () => {
-      const { journal } = this.#state
-      if (journal) this.#state.load(await journal.read())
+    return this.#inTurn(async journal => {
+      if (journal) this.#state.read(await journal.read())
       else this.data = (await this.adapter.read()) ?? this.data
     })
   }
@@ -223,11 +244,11 @@ export class RufDB {
   // does not have to wait is done at once.
   async #change(fn, isResultWanted) {
     const state = this.#state
-    const { journal } = state
     let result
     let isStored = false
     const turn = this.#turns.take()
     if (turn) await turn
+    const journal = state.start()
     try {
       if (journal === undefined) {
         result = await this.#replace(fn)
@@ -252,7 +273,7 @@ export class RufDB {
       this.#turns.release()
     }
     // Others can go on meanwhile, and share the flush.
-    if (isStored && journal.durable) await this.#flush(journal)
+    if (isStored && journal.durable) await flush(journal)
     if (isResultWanted) return result
   }
 
@@ -260,31 +281,21 @@ export class RufDB {
     const turn = this.#turns.take()
     if (turn) await turn
     try {
-      return await step()
+      return await step(this.#state.start())
     } finally {
       this.#turns.release()
     }
   }
 
-  // One flush at a time. All who come while there is one share the next.
-  #flush(journal) {
-    this.#nextFlush ??= Promise.resolve(this.#flushing)
-      .catch(() => {})
-      .then(() => {
-        this.#nextFlush = undefined
-        this.#flushing = journal.flush()
-        return this.#flushing
-      })
-    return this.#nextFlush
-  }
-
   // For an adapter that can only read and write everything.
   async #replace(fn) {
-    const lock = await this.adapter.lock?.()
+    // It can be replaced while this waits.
+    const { adapter } = this
+    const lock = await adapter.lock?.()
     try {
-      const data = (await this.adapter.read()) ?? structuredClone(this.data)
+      const data = (await adapter.read()) ?? structuredClone(this.data)
       const result = await fn(data)
-      await this.adapter.write(data)
+      await adapter.write(data)
       this.data = data
       return result
     } finally {
@@ -293,7 +304,7 @@ export class RufDB {
   }
 
   close() {
-    return this.#inTurn(() => this.#state.journal?.close())
+    return this.#inTurn(journal => journal?.close())
   }
 
   [Symbol.asyncDispose]() {
@@ -318,7 +329,7 @@ export class RufDBSync {
 
   set adapter(adapter) {
     this.#adapter = adapter
-    this.#state.journal = this[WRITES_ALL] ? undefined : journalOf(adapter)
+    this.#state.nextJournal = this[WRITES_ALL] ? undefined : journalOf(adapter)
   }
 
   get data() {
@@ -330,13 +341,12 @@ export class RufDBSync {
   }
 
   read() {
-    const { journal } = this.#state
-    if (journal) this.#alone(() => this.#state.load(journal.readSync()))
+    if (this.#state.nextJournal) this.#alone(journal => this.#state.read(journal.readSync()))
     else this.data = this.adapter.read() ?? this.data
   }
 
   write() {
-    if (this.#state.journal) this.#alone(() => this.adapter.write(this.data))
+    if (this.#state.nextJournal) this.#alone(() => this.adapter.write(this.data))
     else this.adapter.write(this.data)
   }
 
@@ -345,9 +355,8 @@ export class RufDBSync {
   }
 
   transaction(fn) {
-    this.#start()
+    const journal = this.#start()
     try {
-      const { journal } = this.#state
       return journal ? this.#append(fn, journal) : this.#replace(fn)
     } finally {
       this.#isBusy = false
@@ -357,12 +366,13 @@ export class RufDBSync {
   #start() {
     if (this.#isBusy) throw new Error('rufdb: this cannot be done inside an update of the same database')
     this.#isBusy = true
+    return this.#state.start()
   }
 
   #alone(step) {
-    this.#start()
+    const journal = this.#start()
     try {
-      return step()
+      return step(journal)
     } finally {
       this.#isBusy = false
     }
@@ -389,11 +399,12 @@ export class RufDBSync {
 
   // For an adapter that can only read and write everything.
   #replace(fn) {
-    const lock = this.adapter.lock?.()
+    const { adapter } = this
+    const lock = adapter.lock?.()
     try {
-      const data = this.adapter.read() ?? structuredClone(this.data)
+      const data = adapter.read() ?? structuredClone(this.data)
       const result = refusePromise(fn(data))
-      this.adapter.write(data)
+      adapter.write(data)
       this.data = data
       return result
     } finally {
@@ -402,7 +413,7 @@ export class RufDBSync {
   }
 
   close() {
-    this.#alone(() => this.#state.journal?.closeSync())
+    this.#alone(journal => journal?.closeSync())
   }
 
   [Symbol.dispose]() {
@@ -570,6 +581,18 @@ export class JSONFileSync extends DataFileSync {
 function openJournal(path, durable) {
   const journal = new native.Journal(path, durable)
   return Object.assign(journal, journal.hot())
+}
+
+// One flush at a time. All who come while there is one share the next.
+function flush(journal) {
+  journal.nextFlush ??= Promise.resolve(journal.flushing)
+    .catch(() => {})
+    .then(() => {
+      journal.nextFlush = undefined
+      journal.flushing = journal.flush()
+      return journal.flushing
+    })
+  return journal.nextFlush
 }
 
 function hasMethodsOf(adapter, { prototype }) {

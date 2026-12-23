@@ -245,9 +245,10 @@ fn a_crash_loses_nothing_that_was_written() {
     }
 }
 
-/// Killed while it put the new file in place, or right after.
+/// The files as they are after a kill, whenever that was. While it folds is a
+/// test in `src/journal/fold.rs`.
 #[test]
-fn a_crash_while_folding_applies_no_change_twice() {
+fn what_was_there_before_counts_only_if_somebody_put_it_back() {
     let (_directory, path) = directory();
     let push = |n: i32| json!([{"op": "add", "path": "/-", "value": n}]).to_string();
     fs::write(&path, "[0]").unwrap();
@@ -266,8 +267,9 @@ fn a_crash_while_folding_applies_no_change_twice() {
 
     for (file, log, expected) in [
         (&old, &unfolded, json!([0, 1])),
-        (&old, &folded, json!([0, 1])),
         (&new, &folded, json!([0, 1])),
+        // With `git checkout`, or an editor.
+        (&old, &folded, json!([0])),
     ] {
         fs::write(&path, file).unwrap();
         fs::write(beside(&path, "journal"), log).unwrap();
@@ -275,8 +277,139 @@ fn a_crash_while_folding_applies_no_change_twice() {
         let mut next = journal(&path);
         update(&mut next, &push(2));
         close(next);
-        assert_eq!(on_disk(&path), json!([0, 1, 2]));
+        let mut expected = expected;
+        expected.as_array_mut().unwrap().push(json!(2));
+        assert_eq!(on_disk(&path), expected);
     }
+}
+
+/// As `git checkout` and most editors do it: a new file is renamed over the old.
+fn put_back(path: &Path, text: &str) {
+    let new = path.with_file_name("new");
+    fs::write(&new, text).unwrap();
+    fs::rename(&new, path).unwrap();
+}
+
+#[test]
+fn putting_back_the_previous_version_undoes_the_changes() {
+    // The second one is long enough for the journal to be cut.
+    for value in [json!(1), json!("x".repeat(1_200_000))] {
+        let (_directory, path) = directory();
+        let committed = r#"{"n": 0}"#;
+        fs::write(&path, committed).unwrap();
+        let mut db = journal(&path);
+        let patch = json!([{"op": "replace", "path": "/n", "value": value}]);
+        update(&mut db, &patch.to_string());
+        assert!(within(Duration::from_secs(20), || on_disk(&path)["n"] == value));
+        // Until the background is done, there is nothing to put back.
+        drop(Journal::wait_for_lock(&path).unwrap());
+
+        put_back(&path, committed);
+        assert_eq!(stored(&path), json!({"n": 0}));
+        let add = json!([{"op": "add", "path": "/x", "value": 1}]).to_string();
+        assert_eq!(update(&mut db, &add), Since::Replaced);
+        close(db);
+        assert_eq!(on_disk(&path), json!({"n": 0, "x": 1}));
+    }
+}
+
+/// Some file systems have clocks that tick only once in two seconds.
+#[test]
+fn a_change_within_one_tick_of_the_clock_is_noticed() {
+    let (_directory, path) = directory();
+    fs::write(&path, r#"{"n": 1}"#).unwrap();
+    let time = fs::metadata(&path).unwrap().modified().unwrap();
+    let mut db = journal(&path);
+    db.read().unwrap().unwrap();
+    fs::write(&path, r#"{"n": 2}"#).unwrap();
+    let file = fs::File::options().write(true).open(&path).unwrap();
+    file.set_modified(time).unwrap();
+    drop(file);
+
+    let add = json!([{"op": "add", "path": "/x", "value": 1}]).to_string();
+    assert_eq!(update(&mut db, &add), Since::Replaced);
+    assert_eq!(stored(&path), json!({"n": 2, "x": 1}));
+    close(db);
+    assert_eq!(on_disk(&path), json!({"n": 2, "x": 1}));
+}
+
+/// Another directory is put in the place of the one that is in use.
+#[cfg(unix)]
+#[test]
+fn a_directory_can_be_replaced_by_a_copy() {
+    let parent = tempfile::tempdir().unwrap();
+    let (current, old) = (parent.path().join("data"), parent.path().join("old"));
+    let path = current.join("db.json");
+    fs::create_dir(&current).unwrap();
+    fs::write(&path, r#"{"n": 0}"#).unwrap();
+    let mut one = journal(&path);
+    update(&mut one, &set(1));
+
+    fs::rename(&current, &old).unwrap();
+    fs::create_dir(&current).unwrap();
+    for entry in fs::read_dir(&old).unwrap() {
+        let entry = entry.unwrap();
+        fs::copy(entry.path(), current.join(entry.file_name())).unwrap();
+    }
+    let mut two = journal(&path);
+    let add = |key: &str| json!([{"op": "add", "path": format!("/{key}"), "value": 1}]).to_string();
+    for (key, is_one) in [("a", true), ("b", false), ("c", true), ("d", false)] {
+        update(if is_one { &mut one } else { &mut two }, &add(key));
+        lock(&mut one);
+        one.since().unwrap();
+        assert!(!two.try_lock().unwrap());
+        one.unlock().unwrap();
+    }
+    let expected = json!({"n": 1, "a": 1, "b": 1, "c": 1, "d": 1});
+    assert_eq!(stored(&path), expected);
+    close(one);
+    close(two);
+    assert_eq!(on_disk(&path), expected);
+    assert_eq!(files(&path), ["db.json"]);
+}
+
+/// Nobody writes to the file itself, so it does not matter that nobody may.
+#[cfg(unix)]
+#[test]
+fn a_file_that_is_marked_as_read_only_can_be_changed() {
+    use std::os::unix::fs::PermissionsExt;
+    let (_directory, path) = directory();
+    fs::write(&path, r#"{"n": 0}"#).unwrap();
+    let mode = |path: &Path| fs::metadata(path).unwrap().permissions().mode() & 0o777;
+    fs::set_permissions(&path, fs::Permissions::from_mode(0o444)).unwrap();
+    let mut db = journal(&path);
+    update(&mut db, &set(1));
+    assert_eq!(mode(&beside(&path, "journal")), 0o644);
+    let mut other = journal(&path);
+    update(&mut other, &set(2));
+    close(db);
+    close(other);
+    assert_eq!((on_disk(&path), mode(&path)), (json!({"n": 2}), 0o444));
+}
+
+/// A program that is killed while it writes leaves the next version behind.
+#[test]
+fn what_a_killed_program_left_behind_is_deleted() {
+    let (_directory, path) = directory();
+    fs::write(&path, r#"{"n": 0}"#).unwrap();
+    let mut db = journal(&path);
+    update(&mut db, &set(1));
+    let left = fs::read(beside(&path, "journal")).unwrap();
+    close(db);
+    fs::write(&path, r#"{"n": 0}"#).unwrap();
+    fs::write(beside(&path, "journal"), left).unwrap();
+    fs::write(beside(&path, "0123456789abcdef.tmp"), "half of i").unwrap();
+    let others = [".db.json.mine.tmp", ".db2.json.0123456789abcdef.tmp"];
+    for other in others {
+        fs::write(path.with_file_name(other), "").unwrap();
+    }
+
+    let mut next = journal(&path);
+    assert_eq!(next.read().unwrap().unwrap().1.lines().count(), 1);
+    update(&mut next, &set(2));
+    close(next);
+    assert_eq!(files(&path), [others[0], others[1], "db.json"]);
+    assert_eq!(on_disk(&path)["n"], 2);
 }
 
 #[test]
