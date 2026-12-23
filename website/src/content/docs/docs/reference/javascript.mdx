@@ -11,57 +11,89 @@ For Node.js 22.12 or newer, on Linux (glibc and musl), macOS and Windows, on x64
 
 Everything is exported from both `rufdb` and `rufdb/node`, so that imports from lowdb need only a new name.
 
-## `JSONFilePreset(path, defaultData, options?)`
-
-Opens a JSON file, and resolves to a [`Low`](#low). If the file does not exist, `db.data` is `defaultData`, and the first write creates it.
+## `RufDB`
 
 ```ts
-import { JSONFilePreset } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb'
 
 type Data = { posts: { title: string }[] }
 
-const db = await JSONFilePreset<Data>('db.json', { posts: [] })
+const db = new RufDB<Data>(new JSONFile('db.json'), { posts: [] })
+await db.read()
 ```
 
-`path` is a string, a `Buffer` or a `file:` URL. `options.durable` makes writes [survive a power cut](/rufdb/docs/guides/safe-writes/#power-cuts).
+### `new RufDB(adapter, defaultData)`
 
-When `NODE_ENV` is `test`, the data stays [in memory](/rufdb/docs/guides/testing/) and there is no file.
-
-`JSONFileSyncPreset` is the same without promises, and returns a [`LowSync`](#lowsync).
-
-## `Low`
-
-### `new Low(adapter, defaultData)`
-
-Makes a database from an [adapter](#adapters). Call `read()` before you use it; the presets do that for you.
-
-### `db.data`
-
-The data. Read it and change it like any other object, or assign a new one. Nothing is stored until you call one of the methods below.
+Makes a database from an [adapter](#adapters), which says where the data is kept. `defaultData` is what it starts with if nothing is stored yet. This touches no file.
 
 ### `db.read()`
 
-Loads what is stored into `db.data`, in place of what was there. If nothing is stored yet, `db.data` stays as it is.
+Loads what is stored into `db.data`. If nothing is stored yet, `db.data` stays as it is.
 
-### `db.write()`
+### `db.data`
 
-Stores `db.data`.
+The data, as ordinary objects and arrays, as of the last `read`, `update` or `transaction`. Look things up in it with plain JavaScript.
+
+Do not change it: `update` stores only what is changed in its own function. TypeScript knows that, and reports an error. The one exception is to replace everything, by assigning new data and calling `write()`.
 
 ### `db.update(fn)`
 
-Calls `fn(db.data)`, waits for it if it is async, and calls `db.write()`. If the write fails, the change stays in `db.data`.
+Changes the stored data. `fn` gets the data and changes it like any object, and may be async:
+
+```js
+import { JSONFile, RufDB } from 'rufdb'
+
+const db = new RufDB(new JSONFile('db.json'), { posts: [] })
+
+await db.update(data => {
+  data.posts.push({ title: 'Hello', views: 0 })
+  data.posts[0].views++
+})
+```
+
+It is a [transaction](/rufdb/docs/guides/transactions/). `fn` gets the data as it is in the file at that moment, whoever changed it last, and nobody else can change it until `fn` is done. If `fn` throws, or the change cannot be stored, nothing changes.
+
+With a `JSONFile`, only what changed is written, so an update takes the same few microseconds [however large the file is](/rufdb/docs/project/comparison/).
+
+What `fn` gets is a view of the data that takes note of every change. A few things follow from that:
+
+- It is of no use after `fn` is done. To keep something, take a copy with `structuredClone(db.data.posts[0])` afterwards, or return a plain value.
+- Values are copied when you put them in. Changing the original later does nothing.
+- What JSON cannot hold is refused with a `TypeError`: a `BigInt`, circular data, an array with holes.
+- Do not wait for another change of the same file in it. That one waits for this one, forever.
 
 ### `db.transaction(fn)`
 
-Reads, changes and writes in one step, and resolves to what `fn` returns. `fn` gets the data as it is stored now, and may be async. If it throws, or the write fails, nothing changes. See [Transactions](/rufdb/docs/guides/transactions/).
+The same as `update`, and resolves to what `fn` returns.
+
+### `db.write()`
+
+Stores all of `db.data`, in place of what is stored. It does not look at what others have changed in the meantime.
+
+### `db.close()`
+
+Finishes `db.json` and removes the [files beside it](/rufdb/docs/guides/safe-writes/#the-files-beside-yours). There is no need to call it: that happens by itself about a second after a change, and when the program ends. The database can still be used afterwards.
+
+`await using db = new RufDB(…)` calls it at the end of the block.
 
 ### `db.adapter`
 
 The adapter.
 
-## `LowSync`
+## `RufDBSync`
 
-`Low` without promises. Its methods return when the work is done, and block the event loop until then. Use it in scripts and command-line tools, and `Low` in servers.
+`RufDB` without promises, for [adapters](#adapters) that end in `Sync`. Its methods return when the work is done. An update takes microseconds, but `read`, `write` and waiting for another program block the event loop, so use `RufDB` in servers.
+
+```js
+import { JSONFileSync, RufDBSync } from 'rufdb'
+
+const db = new RufDBSync(new JSONFileSync('settings.json'), { theme: 'light' })
+db.update(settings => {
+  settings.theme = 'dark'
+})
+```
+
+The function you give to `update` or `transaction` cannot be async.
 
 ## Adapters
 
@@ -72,9 +104,11 @@ The adapter.
 | `TextFile(path, options?)` | A string |
 | `Memory()` | A copy of the data, in memory |
 
-Each has a counterpart for `LowSync` that ends in `Sync`. `options` is `{ durable }`, as above.
+`path` is a string, a `Buffer` or a `file:` URL. `options` is `{ durable }`, which makes every change [survive a power cut](/rufdb/docs/guides/safe-writes/#power-cuts). Each adapter has a counterpart for `RufDBSync` that ends in `Sync`.
 
-They all have `read()`, which gives the data or `null`, and `write(data)`. The file adapters and `Memory` also have `lock()`, which gives an object with a `release()` method; `transaction` calls it.
+They all have `read()`, which gives the data or `null`, and `write(data)`. The file adapters and `Memory` also have `lock()`, which gives an object with a `release()` method, for as long as an update takes.
+
+`JSONFile` is the one that stores only what changes. With the others, and with [your own](/rufdb/docs/guides/other-formats/#storage-of-your-own), every update stores all of the data.
 
 ```js
 import { JSONFileSync } from 'rufdb'
@@ -84,12 +118,26 @@ file.write({ theme: 'dark' })
 console.log(file.read()?.theme)
 ```
 
+## `Low` and the presets
+
+For code written for lowdb 7. `Low` is a `RufDB` that behaves like lowdb's:
+
+- `db.data` can be changed anywhere.
+- `db.update(fn)` calls `fn(db.data)` and stores all of it, whoever changed it, without looking at what others have stored.
+- Every change writes the whole file, which is up to date as soon as the call returns.
+
+`transaction` works as in `RufDB`. `LowSync` is the same without promises.
+
+`JSONFilePreset(path, defaultData, options?)` opens a JSON file, reads it, and resolves to a `Low`. `JSONFileSyncPreset` returns a `LowSync`. When `NODE_ENV` is `test`, they keep the data in memory.
+
+New code is better off with `RufDB`: it is faster, and other programs' changes are safe from it. [Coming from lowdb](/rufdb/docs/from-lowdb/) says how to move.
+
 ## Errors
 
 | Problem | Error |
 |---|---|
 | The file cannot be read, written or locked | An `Error` with the `code` that `node:fs` would give, such as `EACCES` or `ENOSPC`, and the `path` |
 | The file is not valid JSON | A `SyntaxError` that names the file, with the original error as its `cause` |
-| The data cannot be turned into JSON, because it is circular or has a `BigInt` | A `TypeError`, from `JSON.stringify` |
+| The data cannot be turned into JSON, because it is circular or has a `BigInt` | A `TypeError` |
 
 A missing file is not an error.

@@ -1,9 +1,10 @@
 # Roadmap
 
-What may come after 2.0. There are no dates, and nothing here is promised. To move something up, [open an issue](https://github.com/satvikmaker/rufdb/issues) and say what you need it for.
+What may come after 3.0. There are no dates, and nothing here is promised. To move something up, [open an issue](https://github.com/satvikmaker/rufdb/issues) and say what you need it for.
 
 ## Next
 
+- **Fast small changes in Python and Rust**, like `RufDB` has them in JavaScript. Both can read them already.
 - **Prebuilt command-line tool**: `rufdb` without a Rust toolchain, from GitHub Releases and Homebrew.
 - **Prebuilt C library**: the same for `librufdb` and its header.
 - **`asyncio` for Python**: `async with db.transaction()`, instead of `asyncio.to_thread`.
@@ -19,4 +20,4 @@ What may come after 2.0. There are no dates, and nothing here is promised. To mo
 
 - **A query language or indexes.** Your language can filter a list, and SQLite does the rest better.
 - **A server, or sync between machines.**
-- **A binary or append-only format.** That the file is plain JSON is the point.
+- **Another file format.** `db.json` stays a plain, whole JSON file. Changes wait in a journal beside it for a second, and never become a part of the format.

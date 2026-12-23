@@ -45,7 +45,7 @@ Writes `db.data` to the file.
 
 ### `db.update(change)`
 
-Calls `change(db.data)`, then `db.write()`.
+Calls `change(db.data)`, then `db.write()`. It stores what your program has in memory. If others change the file too, use a transaction.
 
 ```python
 import rufdb
@@ -66,7 +66,9 @@ with db.transaction() as data:
     data["visits"] += 1
 ```
 
-Change `data` in the block; assigning to the name has no effect.
+Change `data` in the block; assigning to the name has no effect. Do not write to the same file in it through another `Database`: that waits for the block to end, forever.
+
+Every write replaces the whole file. The data is an ordinary dict, and rufdb cannot see what changes in it, as it can [in JavaScript](/rufdb/docs/reference/javascript/#dbupdatefn).
 
 ## Errors
 

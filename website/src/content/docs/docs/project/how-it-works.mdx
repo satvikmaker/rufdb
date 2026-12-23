@@ -9,19 +9,37 @@ rufdb is a small core written in Rust, and a thin package for each language on t
 
 **The Rust core handles files**: reading, replacing them atomically, locking, putting writes in order.
 
-**Each language handles its own JSON.** In Node.js, the data is parsed and written by V8, and in Python by the `json` module. An earlier version did that in Rust too, and took dozens of times longer to read a file than `JSON.parse` does, because every value had to be handed over one by one. Now only the text crosses the border. It also means that `db.data` is an ordinary object, and that the rules for what can be stored are the ones you know.
+**Each language handles its own JSON.** In Node.js, the data is parsed and written by V8, and in Python by the `json` module. Rust then adds the line breaks and spaces, which it does several times faster than they do. An earlier version did that in Rust too, and took dozens of times longer to read a file than `JSON.parse` does, because every value had to be handed over one by one. Now only the text crosses the border. It also means that `db.data` is an ordinary object, and that the rules for what can be stored are the ones you know.
 
-## Writing
+## Writing what changed
 
-A write goes to a new file that is then renamed over the old one, because a rename is the only change to a file that a filesystem does in one step. The name of the new file is random, and the file must not exist yet. If it could be guessed, someone else with access to the directory could put a symbolic link there, and make rufdb write somewhere else.
+To store one change in a large file, most of the time goes into turning everything else into JSON again. `RufDB` in JavaScript avoids that. The function you give to `update` works on a view of the data, made of [proxies](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Proxy), that notes every assignment and deletion. The result is a [JSON Patch](https://datatracker.ietf.org/doc/html/rfc6902), such as
+
+```json
+[{ "op": "add", "path": "/posts/1", "value": { "title": "Hello" } }]
+```
+
+It becomes one line in the journal, `.db.json.journal`, with a checksum. The first line of the journal says which `db.json` the changes belong to. So the steps of an update are: take the lock, look whether anybody else has added a line, run your function, add a line, release the lock. That is a handful of system calls, and none depends on the size of the data.
+
+[lowdb 8](https://github.com/typicode/lowdb) works in a similar way. It keeps the data and the changes in one file, which is then no longer JSON.
+
+A second later, a thread in the background *folds* the journal: it reads `db.json`, applies the changes to the text, and writes the result as a new file. It works on the text, and not on the data, so everything that did not change stays as it was, to the last digit. Your program does not wait for it, and neither do others, except for the moment in which the files are swapped.
+
+Whoever reads the file takes no lock. They read `db.json` and the journal, and apply one to the other. The first line of the journal tells them if a fold came in between, and then they read again.
+
+Undoing works with the same notes: when your function throws, every change is taken back, in reverse order.
+
+## Writing everything
+
+All other writes are of the whole file. One goes to a new file that is then renamed over the old one, because a rename is the only change to a file that a filesystem does in one step. The name of the new file is random, and the file must not exist yet. If it could be guessed, someone else with access to the directory could put a symbolic link there, and make rufdb write somewhere else.
 
 ## Waiting
 
-Async writes take a number when they are called. One is written at a time, always the newest, and everyone with a lower number shares its outcome. A write that has begun cannot be stopped, even if the program gives up on it, so the next one waits until it has really ended. Otherwise the older data could land on top of the newer.
+Async writes of the whole file take a number when they are called. One is written at a time, always the newest, and everyone with a lower number shares its outcome. A write that has begun cannot be stopped, even if the program gives up on it, so the next one waits until it has really ended. Otherwise the older data could land on top of the newer.
 
 ## Locking
 
-Transactions lock a second file, `.db.json.lock`, and not `db.json` itself. Every write puts a new file in the place of `db.json`, so a lock on it would be a lock on a file that is already gone.
+Updates and transactions lock a second file, `.db.json.lock`, and not `db.json` itself. Every write puts a new file in the place of `db.json`, so a lock on it would be a lock on a file that is already gone.
 
 ## Nesting
 
@@ -29,4 +47,4 @@ JSON parsers call themselves for every level of nesting, and one that runs out o
 
 ## Tests
 
-Every change is tested on Linux, macOS and Windows, with the oldest and newest supported versions of Node.js and Python. That includes [lowdb 7's own tests](https://github.com/satvikmaker/rufdb/blob/main/bindings/node/test/lowdb.test.js), several processes changing one file, writes abandoned halfway, a C program under valgrind, and every example on this site.
+Every change is tested on Linux, macOS and Windows, with the oldest and newest supported versions of Node.js and Python. That includes [lowdb 7's own tests](https://github.com/satvikmaker/rufdb/blob/main/bindings/node/test/lowdb.test.js), several processes changing one file, writes abandoned halfway, processes killed in the middle of a write, a C program under valgrind, and every example on this site.

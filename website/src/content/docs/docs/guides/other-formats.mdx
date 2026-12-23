@@ -7,18 +7,17 @@ A database has two parts: the data, and an **adapter** that loads and stores it.
 
 ## Another file format
 
-`DataFile` keeps data in any text format, given a function to parse it and one to write it. The file is written as [safely](/rufdb/docs/guides/safe-writes/) as a JSON one, and transactions work.
+`DataFile` keeps data in any text format, given a function to parse it and one to write it. The file is written as [safely](/rufdb/docs/guides/safe-writes/) as a JSON one, and transactions work. Every change writes the whole file, though: only `JSONFile` can do with less.
 
 ```js
-import { Low } from 'rufdb'
-import { DataFile } from 'rufdb/node'
+import { DataFile, RufDB } from 'rufdb'
 
 const file = new DataFile('todo.txt', {
   parse: text => text.split('\n'),
   stringify: items => items.join('\n')
 })
 
-const db = new Low(file, [])
+const db = new RufDB(file, [])
 await db.read()
 await db.update(items => items.push('buy milk'))
 ```
@@ -27,7 +26,7 @@ For YAML, pass `parse` and `stringify` from the [`yaml`](https://www.npmjs.com/p
 
 ```rust
 use rufdb::adapters::DataFileSync;
-use rufdb::{Error, LowSync};
+use rufdb::{Error, RufDBSync};
 # mod toml {
 #     pub fn from_str<T: Default>(_: &str) -> Result<T, std::fmt::Error> { Ok(T::default()) }
 #     pub fn to_string<T>(_: &T) -> Result<String, std::fmt::Error> { Ok(String::new()) }
@@ -45,7 +44,7 @@ let file = DataFileSync::new(
     |config: &Config| toml::to_string(config).map_err(Error::custom),
 );
 
-let mut db = LowSync::new(file, Config::default());
+let mut db = RufDBSync::new(file, Config::default());
 db.read()?;
 db.update(|config| config.port = 8080)?;
 # Ok(())
@@ -59,7 +58,7 @@ The same two functions can encrypt and decrypt.
 An adapter is anything with `read` and `write`. `read` returns `null` in JavaScript, or `None` in Rust, when nothing is stored yet.
 
 ```js
-import { Low } from 'rufdb'
+import { RufDB } from 'rufdb'
 
 class MapAdapter {
   constructor(map, key) {
@@ -74,14 +73,14 @@ class MapAdapter {
   }
 }
 
-const db = new Low(new MapAdapter(new Map(), 'db'), { posts: [] })
+const db = new RufDB(new MapAdapter(new Map(), 'db'), { posts: [] })
 await db.update(({ posts }) => posts.push('Hello'))
 ```
 
 ```rust
 use std::cell::RefCell;
 
-use rufdb::{Error, LowSync, SyncAdapter};
+use rufdb::{Error, RufDBSync, SyncAdapter};
 
 #[derive(Default)]
 struct Cell(RefCell<Option<u32>>);
@@ -98,7 +97,7 @@ impl SyncAdapter<u32> for Cell {
 }
 
 # fn main() -> Result<(), rufdb::Error> {
-let mut db = LowSync::new(Cell::default(), 0);
+let mut db = RufDBSync::new(Cell::default(), 0);
 db.update(|n| *n += 1)?;
 # Ok(())
 # }

@@ -18,10 +18,11 @@ You open the file, and get its contents as an ordinary object, dict or struct. Y
 }
 ```
 
-That is what JSON files are used for already, usually with `JSON.parse` and `writeFile`. rufdb does the same thing without the ways it goes wrong:
+That is what JSON files are used for already, usually with `JSON.parse` and `writeFile`. rufdb does the same without what goes wrong with that:
 
 - **A crash in the middle of a write** leaves half a file. rufdb writes to another file and swaps it in, so there is always a whole one.
 - **Two programs writing at once** lose one of the changes. A rufdb [transaction](/rufdb/docs/guides/transactions/) reads, changes and writes as one step that no other can come in between.
+- **A large file** makes every small change slow. In JavaScript, rufdb writes [only what changed](/rufdb/docs/guides/safe-writes/#how-a-small-change-is-written), in a few microseconds.
 - **A power cut** can lose a file that was written correctly. With the [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts) option it cannot.
 
 The part that handles the file is written in Rust. There are packages for JavaScript, Python and Rust, a C library, and a command-line tool, and they can all share one file.

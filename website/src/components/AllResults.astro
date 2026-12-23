@@ -1,0 +1,61 @@
+---
+// Everything that bench/run.js has measured, for those who want to know.
+import { formatTime } from '../../../bench/summary.js'
+import comparison from '../data/comparison.json'
+
+const names: Record<string, string> = {
+  update: 'Change one',
+  push: 'Add one',
+  'update all': 'Change all',
+  read: 'Look through all',
+  open: 'Open the file',
+  memory: 'Memory',
+  program: 'A whole program',
+  count: '8 programs, one number'
+}
+const format = (what: string, value?: number) =>
+  value === undefined ? '' : what === 'memory' ? `${value.toFixed(0)} MB` : formatTime(value)
+---
+
+<div class="wide">
+  <table>
+    <thead>
+      <tr>
+        <th></th>
+        <th scope="col">Records</th>
+        <th scope="col">Database</th>
+        <th scope="col">Median</th>
+        <th scope="col">Medians of the rounds</th>
+        <th scope="col">99% are below</th>
+        <th scope="col">Processor time</th>
+      </tr>
+    </thead>
+    <tbody>
+      {
+        comparison.results.map(({ what, name, records, median, rounds: [least, most], p99, cpu }) => (
+          <tr>
+            <td>{names[what]}</td>
+            <td>{records ? records.toLocaleString('en-US') : ''}</td>
+            <td>{name || 'Node.js alone'}</td>
+            <td>{format(what, median)}</td>
+            <td>
+              {format(what, least)} to {format(what, most)}
+            </td>
+            <td>{what === 'memory' ? '' : format(what, p99)}</td>
+            <td>{what === 'memory' ? '' : format(what, cpu)}</td>
+          </tr>
+        ))
+      }
+    </tbody>
+  </table>
+</div>
+
+<style>
+  .wide {
+    overflow-x: auto;
+    font-size: 0.85rem;
+  }
+  td {
+    white-space: nowrap;
+  }
+</style>

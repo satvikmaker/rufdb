@@ -51,17 +51,15 @@ cargo install rufdb --features cli
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFilePreset } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb'
 
 // Load db.json, or start from the default if there is none yet.
-const db = await JSONFilePreset('db.json', { posts: [] })
+const db = new RufDB(new JSONFile('db.json'), { posts: [] })
+await db.read()
 
-// Change the data and write it.
+// Change the data. Only what changed is written, whatever the size of the file.
 await db.update(({ posts }) => posts.push({ title: 'Hello', views: 0 }))
-
-// Or change it first and write it when you are ready.
-db.data.posts[0].views++
-await db.write()
+await db.update(({ posts }) => posts[0].views++)
 ```
 
 </TabItem>
@@ -142,14 +140,15 @@ There is no query language. The data is already in memory, so filter, sort and c
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFilePreset } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb'
 
-const db = await JSONFilePreset('db.json', {
+const db = new RufDB(new JSONFile('db.json'), {
   posts: [
     { title: 'Hello', views: 1 },
     { title: 'Popular', views: 900 }
   ]
 })
+await db.read()
 
 const first = db.data.posts.find(post => post.title === 'Hello')
 const popular = db.data.posts.filter(post => post.views > 100)
@@ -205,6 +204,6 @@ rufdb db.json get | jq '.posts | map(select(.views > 100))'
 
 ## Next
 
-- More than one program, or more than one copy of yours, changing the file? Use [transactions](/rufdb/docs/guides/transactions/).
+- More than one program, or more than one copy of yours, changing the file? See [transactions](/rufdb/docs/guides/transactions/).
 - Can't afford to lose the last change when the power goes? Turn on [`durable`](/rufdb/docs/guides/safe-writes/#power-cuts).
 - Everything there is: [JavaScript](/rufdb/docs/reference/javascript/), [Python](/rufdb/docs/reference/python/), [Rust](/rufdb/docs/reference/rust/), [C](/rufdb/docs/reference/c/), [command line](/rufdb/docs/reference/cli/).

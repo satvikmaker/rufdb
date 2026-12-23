@@ -11,7 +11,7 @@ Rust 1.89 or newer. This page is an overview; every item is documented on [docs.
 
 ## Open a file
 
-`rufdb::open(path, default)` returns a `LowSync`, and `rufdb::open_async` a `Low`. If the file does not exist, `data` is the default, and the first write creates it. The data can be any type that implements serde's `Serialize` and `DeserializeOwned`, or a `serde_json::Value`.
+`rufdb::open(path, default)` returns a `RufDBSync`, and `rufdb::open_async` a `RufDB`. If the file does not exist, `data` is the default, and the first write creates it. The data can be any type that implements serde's `Serialize` and `DeserializeOwned`, or a `serde_json::Value`.
 
 ```rust
 fn main() -> Result<(), rufdb::Error> {
@@ -31,11 +31,11 @@ async fn main() -> Result<(), rufdb::Error> {
 }
 ```
 
-To keep a database in a struct, name its type `LowSync<T>`, or `Low<T>` if it is async:
+To keep a database in a struct, name its type `RufDBSync<T>`, or `RufDB<T>` if it is async:
 
 ```rust
 struct App {
-    visits: rufdb::LowSync<u64>,
+    visits: rufdb::RufDBSync<u64>,
 }
 
 # fn main() -> Result<(), rufdb::Error> {
@@ -44,7 +44,7 @@ let app = App { visits: rufdb::open("visits.json", 0)? };
 # }
 ```
 
-## `LowSync` and `Low`
+## `RufDBSync` and `RufDB`
 
 | | |
 |---|---|
@@ -56,7 +56,11 @@ let app = App { visits: rufdb::open("visits.json", 0)? };
 | `transaction(f)` | [Read, change and write in one step](/rufdb/docs/guides/transactions/). `f` returns a `Result`; on `Err`, nothing changes. Needs `T: Clone`. |
 | `adapter` | The adapter. |
 
-The methods of `Low` are async.
+The methods of `RufDB` are async.
+
+Every write replaces the whole file. The data is a type of your own, and rufdb cannot see what a closure changes in it, as it can [in JavaScript](/rufdb/docs/reference/javascript/#dbupdatefn).
+
+`LowSync` and `Low`, the names before 3.0, still work.
 
 ## Adapters
 
@@ -97,4 +101,4 @@ Everything returns `rufdb::Error`:
 | `cli` | | The `rufdb` command |
 | `ffi` | | The [C library](/rufdb/docs/reference/c/) |
 
-Without `async` the only dependencies are `serde` and `serde_json`, and the crate builds for `wasm32-unknown-unknown`.
+Without `async` the only dependencies are `serde`, `serde_json`, `xxhash-rust` and, on Linux, `rustix`, and the crate builds for `wasm32-unknown-unknown`.

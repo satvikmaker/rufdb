@@ -28,7 +28,7 @@ with db.transaction() as data:
 - For Python 3.11 or newer, on Linux (glibc and musl), macOS and Windows, on x86-64 and ARM64.
 - Type hints are included, and there are no dependencies.
 - The part that handles files is written in Rust, and shared with packages for [JavaScript](https://www.npmjs.com/package/rufdb) and [Rust](https://crates.io/crates/rufdb). They can all use one file at the same time.
-- All of the data is in memory, and every write writes the whole file. For more than a few megabytes, or many writes per second, use SQLite.
+- All of the data is in memory, and every write replaces the whole file. For more than a few megabytes, or many writes per second, use SQLite.
 
 [Documentation](https://satvikmaker.github.io/rufdb/docs/) · [Reference](https://satvikmaker.github.io/rufdb/docs/reference/python/) · [Changelog](https://github.com/satvikmaker/rufdb/blob/main/CHANGELOG.md)
 

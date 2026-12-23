@@ -5,7 +5,9 @@ description: What happens when you write, and what can and cannot go wrong.
 
 import { TabItem, Tabs } from '@astrojs/starlight/components'
 
-## How a write works
+`db.json` is always a whole, valid JSON file. A program that reads it at any moment gets all of the old contents or all of the new.
+
+## How a file is written
 
 rufdb never changes your file in place. It
 
@@ -13,9 +15,37 @@ rufdb never changes your file in place. It
 2. gives that the permissions of the old file,
 3. renames it to your file's name, which replaces the old one in a single step.
 
-A program that reads the file at any moment gets all of the old contents or all of the new. If yours is killed halfway, the old file is still there, untouched. At worst a `.tmp` file is left behind, which you can delete.
+If your program is killed halfway, the old file is still there, untouched. At worst a `.tmp` file is left behind, which you can delete. If something fails, such as a full disk, you get an error and the old file.
 
-If something fails, such as a full disk, you get an error and the old file.
+## How a small change is written
+
+To write all of a large file for each small change would be slow. So `RufDB` in JavaScript adds a line to a second file first, `.db.json.journal`, that says what changed. That takes a few microseconds. About a second later, a thread in the background puts all changes so far into `db.json`, in the way described above.
+
+A change is safe as soon as `update` returns:
+
+- If the program is killed, the change is in the journal. The next program that opens the file with rufdb, in any language, finds it there.
+- If the program is killed while a line is written, that line is not whole. Every line has a checksum, so it is noticed, and left out. The update had not returned yet.
+- When the program ends by itself, or calls `db.close()`, everything is put into `db.json`, and the journal is deleted.
+
+## The files beside yours
+
+| File | What it is | When it is there |
+|---|---|---|
+| `.db.json.lock` | The lock of [transactions](/rufdb/docs/guides/transactions/). Empty. | While a program changes the file, and sometimes after it |
+| `.db.json.journal` | Changes that are not in `db.json` yet | While a JavaScript program changes the file, and after it was killed |
+| `.db.json.….tmp` | The next `db.json` | While it is written |
+
+Do not delete the journal: it can have changes that are nowhere else. If a program was killed and you need everything in `db.json`, any change puts it there, such as `rufdb db.json patch '{}'` on the command line. When you copy or move the file, do it while nothing is running, or copy the journal too.
+
+Keep them out of version control:
+
+```txt title=".gitignore"
+.*.lock
+.*.journal
+.*.tmp
+```
+
+If you replace `db.json` yourself, with an editor or `git checkout`, what you put there counts, and changes in the journal that were made before are dropped.
 
 ## Power cuts
 
@@ -27,9 +57,9 @@ With `durable`, a write returns only when the data is on the disk:
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFilePreset } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb'
 
-const db = await JSONFilePreset('db.json', { orders: [] }, { durable: true })
+const db = new RufDB(new JSONFile('db.json', { durable: true }), { orders: [] })
 ```
 
 </TabItem>
@@ -45,11 +75,11 @@ db = rufdb.open("db.json", {"orders": []}, durable=True)
 <TabItem label="Rust">
 
 ```rust
-use rufdb::LowSync;
+use rufdb::RufDBSync;
 use rufdb::adapters::JsonFileSync;
 
 # fn main() -> Result<(), rufdb::Error> {
-let mut db = LowSync::new(JsonFileSync::new("db.json").durable(), Vec::<String>::new());
+let mut db = RufDBSync::new(JsonFileSync::new("db.json").durable(), Vec::<String>::new());
 db.read()?;
 # Ok(())
 # }
@@ -58,17 +88,19 @@ db.read()?;
 </TabItem>
 </Tabs>
 
-It costs a few milliseconds per write, or more, depending on the device. That is why it is off unless you ask.
+What that costs depends on the device: from a fraction of a millisecond to many milliseconds per write. That is why it is off unless you ask. In JavaScript, updates that you start without waiting for the last one share the wait.
 
 ## Many writes at once
 
-In JavaScript, and in Rust with `open_async`, you can start a write before the last one has finished. They are written one at a time, in the order you called them. While one is in progress the others wait, and then only the newest is written, since it replaces the rest anyway.
+In JavaScript, and in Rust with `open_async`, you can start a write before the last one has finished.
 
-Every call gets an honest answer. When it succeeds, your data, or newer data, is in the file. When the write that stood in for yours fails, yours fails too.
+`RufDB` in JavaScript does updates one after the other, in the order you called them.
+
+Writes of the whole file are done one at a time, too. While one is in progress the others wait, and then only the newest is written, since it replaces the rest anyway. Every call gets an honest answer: when it succeeds, your data, or newer data, is in the file, and when the write that stood in for yours fails, yours fails too.
 
 ## Good to know
 
 - **Symbolic links** are replaced by a regular file. What the link pointed to is not changed.
 - **Missing directories** are created.
-- **Permissions** of an existing file are kept. On Unix, the temporary file can be read by nobody else until it has them.
+- **Permissions** of an existing file are kept. On Unix, nobody else can read the files beside it if they cannot read yours.
 - **Windows** does not let a file be replaced while another program has it open, which virus scanners do for a moment. rufdb tries again for up to a second.

@@ -8,9 +8,10 @@ import Results from '../components/Results.astro'
 const url = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${path}`
 const repository = 'https://github.com/satvikmaker/rufdb'
 
-const javascript = `import { JSONFilePreset } from 'rufdb'
+const javascript = `import { JSONFile, RufDB } from 'rufdb'
 
-const db = await JSONFilePreset('db.json', { posts: [] })
+const db = new RufDB(new JSONFile('db.json'), { posts: [] })
+await db.read()
 
 await db.update(({ posts }) => posts.push({ title: 'Hello', views: 0 }))
 
@@ -68,6 +69,11 @@ const promises = [
     href: 'docs/guides/safe-writes/'
   },
   {
+    title: 'Small changes stay small',
+    body: 'In JavaScript, an update writes only what changed. That takes a few microseconds, in a file with a hundred records or a hundred thousand.',
+    href: 'docs/guides/safe-writes/#how-a-small-change-is-written'
+  },
+  {
     title: 'Two programs can share a file',
     body: 'A transaction reads, changes and writes as one step. A web server, a cron job and a shell script can all edit db.json without losing each other’s changes.',
     href: 'docs/guides/transactions/'
@@ -76,11 +82,6 @@ const promises = [
     title: 'The file stays yours',
     body: 'It is indented JSON. Open it in an editor, diff it in git, read it with jq, load it with any language. Its permissions stay the way you set them.',
     href: 'docs/guides/several-languages/'
-  },
-  {
-    title: 'There is nothing to learn or run',
-    body: 'No server, no schema, no query language. Your data is an ordinary object, list or struct, and you change it like one.',
-    href: 'docs/quick-start/'
   }
 ]
 ---
@@ -89,7 +90,7 @@ const promises = [
   frontmatter={{
     title: 'A JSON file you can trust with your data',
     description:
-      'rufdb is a small JSON database in a file you can read. Atomic writes and transactions, from JavaScript, Python, Rust, C and the shell. It has the API of lowdb 7.',
+      'rufdb is a small, fast JSON database in a file you can read. Updates in microseconds, atomic writes and transactions, from JavaScript, Python, Rust, C and the shell.',
     template: 'splash',
     hero: { title: 'A JSON file you can trust with your data', actions: [] },
     head: [{ tag: 'title', content: 'rufdb: a JSON file you can trust with your data' }]
@@ -98,10 +99,10 @@ const promises = [
   <div class="home not-content">
     <section class="opening">
       <div>
-        <h1>A JSON file you can trust with your data</h1>
+        <h1 id="_top">A JSON file you can trust with your data</h1>
         <p class="lede">
-          rufdb keeps your app’s data in a plain <code>db.json</code>. Writes are atomic, several
-          programs can change the file at once, and the API is the one you know from lowdb 7.
+          rufdb keeps your app’s data in a plain <code>db.json</code>. An update takes
+          microseconds, a crash never leaves half a file, and several programs can change it at once.
         </p>
         <p class="actions">
           <a class="primary" href={url('docs/quick-start/')}>Get started</a>
@@ -145,9 +146,9 @@ const promises = [
     <section>
       <h2>Coming from lowdb</h2>
       <p>
-        lowdb 8 is a new design: it keeps an append-only log in a <code>.jsonl</code> file that one
-        process may open, and no longer has adapters, presets or an async API. If you want to keep
-        your <code>db.json</code> and your code, change the import. rufdb passes lowdb 7’s own tests.
+        Code written for lowdb 7 runs on rufdb: change the import, and keep your code and your
+        file. rufdb passes lowdb 7’s own tests. Then move to <code>RufDB</code>, one line at a time,
+        for updates that write only what changed.
       </p>
       <Code
         lang="diff"
@@ -156,17 +157,16 @@ const promises = [
       />
       <div class="results">
         <Results />
-        <p><a href={url('docs/project/comparison/')}>How this was measured, and where lowdb 8 is the better choice</a></p>
+        <p><a href={url('docs/project/comparison/')}>How this was measured, and everything else that was</a></p>
       </div>
     </section>
 
     <section>
       <h2>When to use something else</h2>
       <p>
-        rufdb holds all of the data in memory and writes the whole file every time. That is right
-        for settings, small apps, command-line tools, prototypes and test fixtures, up to a few
-        megabytes. If you have more data than that, or need queries or many writes per second, use
-        SQLite. <a href={url('docs/when-to-use-it/')}>More on choosing</a>
+        rufdb holds all of the data in memory. That is right for settings, small apps, command-line
+        tools, prototypes and test fixtures. If you have more than some tens of megabytes, or need
+        queries with an index, use SQLite. <a href={url('docs/when-to-use-it/')}>More on choosing</a>
       </p>
     </section>
   </div>

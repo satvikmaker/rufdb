@@ -13,10 +13,14 @@ A transaction makes the three steps one. While it runs, every other transaction 
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFilePreset } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb'
 
-const db = await JSONFilePreset('stock.json', { left: 10 })
+const db = new RufDB(new JSONFile('stock.json'), { left: 10 })
 
+// Every update is a transaction.
+await db.update(data => data.left--)
+
+// This one also tells you what the function returned.
 const left = await db.transaction(data => {
   if (data.left === 0) throw new Error('sold out')
   return --data.left
@@ -66,32 +70,31 @@ rufdb stock.json patch '{"left": 9}'
 ## What it does
 
 1. Waits for its turn, and takes the lock.
-2. Reads the file **again**, so you get what is there now and not what your program loaded earlier.
-3. Runs your function on that.
-4. Writes the result, and lets go of the lock.
+2. Gives your function the data that is in the file **now**, and not what your program loaded earlier.
+3. Stores what your function changed, and lets go of the lock.
 
-If your function fails, or the write does, nothing changes: not the file, and not `db.data`.
+If your function fails, or the change cannot be stored, nothing changes: not the file, and not `db.data`.
 
-Changes you made to `db.data` earlier and did not write are gone after a successful transaction, because it starts from the file.
+Changes you made to `db.data` yourself and did not write are not a part of it. After a successful transaction they are gone.
 
 ## Everyone has to use one
 
-The lock only keeps other **transactions** out. A plain `write()` or `update()` does not look at it, and neither does an editor. If more than one program changes a file, all of them should use transactions for every change.
+A plain `write()` stores what your program has in memory. It waits for a transaction to finish, but it does not look at what that changed, and overwrites it. An editor does the same, without waiting. In Python and Rust, and with `Low` in JavaScript, `update()` is such a write as well.
 
-Programs that only read need nothing. They always see a whole file.
+So if more than one program changes a file, all of them should use transactions for every change.
+
+Programs that only read need nothing. They always see a whole file, and never wait.
 
 ## Keep them short
 
-Others wait while yours runs. Do the slow things first, such as a network request, and then start the transaction. Do not start one inside another on the same file: the inner one waits for the outer one forever.
+Others wait while yours runs. Do the slow things first, such as a network request, and then start the transaction.
 
-If a program is killed during a transaction, the system releases its lock.
+Do not start one inside another on the same file, and do not write to the file in one through another object: the inner one waits for the outer one, forever.
+
+If a program is killed during a transaction, the system releases its lock, and nothing of that transaction is in the file.
 
 ## The lock file
 
-The lock is on a small file next to yours: `.db.json.lock` for `db.json`. It appears with the first transaction and stays. Leave it alone while programs are running, and keep it out of version control:
-
-```txt title=".gitignore"
-.*.lock
-```
+The lock is on a small file next to yours: `.db.json.lock` for `db.json`. Leave it alone while programs are running, and keep it out of [version control](/rufdb/docs/guides/safe-writes/#the-files-beside-yours).
 
 File locks do not work reliably on network filesystems.

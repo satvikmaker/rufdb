@@ -7,10 +7,11 @@ Bug reports and pull requests are welcome. For anything larger than a fix, open 
 | | |
 |---|---|
 | `src/` | The Rust crate: the core, the command line (`src/bin`), the C API (`src/ffi.rs`) |
-| `bindings/node/` | The npm package: `index.js` is the API, `src/lib.rs` handles the files |
+| `src/journal/` | Small changes to large files. Start with the comment in `mod.rs` |
+| `bindings/node/` | The npm package: `index.js` is the API, `changes.js` notes what an update changes, `src/` handles the files |
 | `bindings/python/` | The Python package, built the same way |
 | `website/` | The documentation |
-| `bench/` | The comparison with lowdb |
+| `bench/` | The comparison with lowdb. [How it measures](bench/README.md) |
 
 ## Test
 
@@ -32,6 +33,10 @@ npm test && npm run typecheck
 pip install ./bindings/python mypy
 python -m unittest discover bindings/python/tests
 mypy --strict bindings/python/python
+
+# One file changed from Node.js, Python and the command line at once
+cargo build --features cli
+python tests/together.py target/debug/rufdb
 
 # Every example in the documentation; needs both packages above
 node website/check-examples.js

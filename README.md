@@ -20,16 +20,19 @@
 
 rufdb keeps your app's data in a plain `db.json`. You change it as an ordinary object, and it is written back safely: a crash never leaves half a file, and several programs can change it at once without losing each other's work.
 
-It is written in Rust, with packages for **JavaScript**, **Python** and **Rust**, a **C** library and a **command-line** tool. In JavaScript it has the API of [lowdb](https://github.com/typicode/lowdb) 7, and passes lowdb 7's own tests.
+It is fast, too. In JavaScript, an update takes a few **microseconds**, in a file with a hundred records or a hundred thousand, because only what changed is written.
+
+rufdb is written in Rust, with packages for **JavaScript**, **Python** and **Rust**, a **C** library and a **command-line** tool. Code written for [lowdb](https://github.com/typicode/lowdb) 7 runs on it unchanged.
 
 ## Quick look
 
 **JavaScript**: `npm install rufdb`
 
 ```js
-import { JSONFilePreset } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb'
 
-const db = await JSONFilePreset('db.json', { posts: [] })
+const db = new RufDB(new JSONFile('db.json'), { posts: [] })
+await db.read()
 
 await db.update(({ posts }) => posts.push({ title: 'Hello', views: 0 }))
 
@@ -82,6 +85,7 @@ $ rufdb db.json get posts.0.title
 ## Why rufdb
 
 - **A write lands whole or not at all.** New contents go to a private file that then replaces the old one in a single step. Kill the program at any point, and `db.json` is still valid. With `durable`, it also survives a power cut.
+- **Small changes are cheap.** In JavaScript, `update` adds a line to a journal beside the file, and a thread in the background puts it into `db.json` within about a second. rufdb reads both, in every language, so nobody sees old data.
 - **Several programs can share a file.** A transaction reads, changes and writes as one step, and others wait for it. That holds between threads, processes and languages: a Node.js server, a Python script and a shell command can all edit one file.
 - **The file stays yours.** It is indented JSON. Open it in an editor, commit it, read it with `jq`. rufdb keeps the permissions you gave it.
 - **There is nothing to run or learn.** No server, no schema, no query language. Your data is an object, a dict or a struct.
@@ -89,11 +93,11 @@ $ rufdb db.json get posts.0.title
 ### Transactions
 
 ```js
-import { JSONFilePreset } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb'
 
-const db = await JSONFilePreset('stock.json', { left: 10 })
+const db = new RufDB(new JSONFile('stock.json'), { left: 10 })
 
-await db.transaction(data => {
+await db.update(data => {
   if (data.left === 0) throw new Error('sold out') // nothing is written
   data.left--
 })
@@ -110,7 +114,7 @@ with db.transaction() as data:
     data["left"] -= 1
 ```
 
-The data in a transaction is what is in the file at that moment, not what your program loaded earlier. More in the [guide](https://satvikmaker.github.io/rufdb/docs/guides/transactions/).
+In JavaScript, every update is a transaction. The data in it is what is in the file at that moment, not what your program loaded earlier. More in the [guide](https://satvikmaker.github.io/rufdb/docs/guides/transactions/).
 
 ## How it compares
 
@@ -141,7 +145,7 @@ Change the import. Your code and your `db.json` stay as they are.
 + import { JSONFilePreset } from 'rufdb/node'
 ```
 
-The [guide](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) lists the few differences.
+`Low`, `LowSync` and the presets work like lowdb 7's, and pass its own tests. They also write the whole file for every change, like lowdb 7. When you are ready, move to `RufDB` for the fast updates. The [guide](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) shows how, and lists the few differences.
 
 ## Packages
 
