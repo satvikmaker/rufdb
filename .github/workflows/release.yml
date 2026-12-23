@@ -266,14 +266,23 @@ jobs:
 
   github-release:
     name: tag and release on GitHub
-    needs: [check, publish-crates, publish-npm, publish-pypi]
-    if: ${{ !cancelled() && !failure() && !inputs.dry-run }}
+    needs: [check, npm-package-test, wheels, sdist, publish-crates, publish-npm, publish-pypi]
+    # The registries that were not chosen are skipped, which is fine. They are
+    # also skipped when a job before them is cancelled, and then nothing is out.
+    if: >-
+      ${{ !cancelled() && !failure() && !inputs.dry-run
+      && !contains(needs.*.result, 'cancelled')
+      && needs.npm-package-test.result == 'success'
+      && needs.wheels.result == 'success'
+      && needs.sdist.result == 'success' }}
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - run: |
+          # Registries can be published to one at a time, all for one release.
+          if gh release view "v$VERSION" > /dev/null 2>&1; then exit 0; fi
           notes=".github/release-notes/$VERSION.md"
           gh release create "v$VERSION" --target "$GITHUB_SHA" \
             --title "$(sed -n '1s/^# //p' "$notes")" --notes-file <(sed 1,2d "$notes")
