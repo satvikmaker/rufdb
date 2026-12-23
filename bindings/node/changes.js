@@ -19,10 +19,20 @@ const setOwn = (object, key, value) => {
 /** A copy of data that came from JSON. */
 export function copy(value) {
   if (!isContainer(value)) return value
-  if (Array.isArray(value)) return value.map(copy)
-  const result = {}
-  for (const key of Object.keys(value)) setOwn(result, key, copy(value[key]))
-  return result
+  if (Array.isArray(value)) {
+    const items = value.slice()
+    for (let i = 0; i < items.length; i++) {
+      if (isContainer(items[i])) items[i] = copy(items[i])
+    }
+    return items
+  }
+  // V8 copies an object as a whole much faster than its members one by one.
+  const members = { ...value }
+  for (const key in members) {
+    const member = members[key]
+    if (isContainer(member) && Object.hasOwn(members, key)) setOwn(members, key, copy(member))
+  }
+  return members
 }
 
 const fail = message => {
@@ -111,8 +121,8 @@ const FEW = 8
 /** What is changed in one update, and the drafts that it is changed through. */
 export class Changes {
   constructor(root) {
-    // `{ op, path, key, json, value, container, before, isOrder }`, where `path`
-    // leads to `container`, and `value` is only there if it is not an object.
+    // `{ op, path, key, json, stored, container, before, isOrder }`, where `path`
+    // leads to `container`, and `json` is what `stored` was at that moment.
     this.operations = []
     /** Whether there was a change that a patch cannot say. */
     this.isRewritten = false
@@ -183,9 +193,15 @@ export class Changes {
 
   /** Make the same changes to a copy of the data. */
   applyTo(root) {
-    for (const { op, path, key, json, value } of this.operations) {
-      const stored = json !== undefined && value === undefined ? JSON.parse(json) : value
-      apply(root, path, op, key, stored)
+    const { operations } = this
+    // What was stored first can have been changed by what came next.
+    if (operations.length === 1 && !operations[0].isOrder) {
+      const { op, path, key, stored } = operations[0]
+      apply(root, path, op, key, copy(stored))
+      return
+    }
+    for (const { op, path, key, json, stored } of operations) {
+      apply(root, path, op, key, isContainer(stored) ? JSON.parse(json) : stored)
     }
   }
 
@@ -256,8 +272,7 @@ class Draft {
   }
 
   note(op, path, key, json, stored, before) {
-    const value = isContainer(stored) ? undefined : stored
-    this.changes.operations.push({ op, path, key, json, value, container: this.target, before, isOrder: false })
+    this.changes.operations.push({ op, path, key, json, stored, container: this.target, before, isOrder: false })
   }
 
   // Without this, a descriptor would give away the data itself.
@@ -384,7 +399,7 @@ class ArrayDraft extends Draft {
       path: path.slice(0, -1),
       key: isRoot ? 0 : path.at(-1),
       json: JSON.stringify(target),
-      value: undefined,
+      stored: target,
       container: target,
       before,
       isOrder: true

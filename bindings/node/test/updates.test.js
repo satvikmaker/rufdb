@@ -479,3 +479,21 @@ test('several processes do not lose each other’s updates, even if killed', asy
   for (const { pid } of workers) assert.equal(by[pid], 2000)
   assert.equal(n, 8000 + (by[killed.pid] ?? 0))
 })
+
+test('a polluted prototype does not get into the data', async t => {
+  const db = open(temporaryFile(t), { a: { b: 1 } })
+  await db.write()
+  Object.prototype.polluted = { yes: true }
+  try {
+    await db.read()
+    await db.update(data => {
+      data.c = { d: [1] }
+    })
+    assert.deepEqual(Object.keys(db.data), ['a', 'c'])
+    assert.deepEqual(Object.keys(db.data.a), ['b'])
+    await db.write()
+  } finally {
+    delete Object.prototype.polluted
+  }
+  assert.deepEqual(db.data, { a: { b: 1 }, c: { d: [1] } })
+})
