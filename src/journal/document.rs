@@ -81,9 +81,7 @@ struct Members {
 
 impl Members {
     fn find(&self, name: &str, text: &str) -> Option<usize> {
-        let is_it = |slot: &Option<(Key, Node)>| {
-            matches!(slot, Some((key, _)) if key.name(text).as_deref() == Some(name))
-        };
+        let is_it = |slot: &Option<(Key, Node)>| matches!(slot, Some((key, _)) if key.name(text).as_deref() == Some(name));
         if self.index.is_empty() {
             return self.slots.iter().position(is_it);
         }
@@ -211,9 +209,13 @@ impl Members {
     fn merge_duplicates(&mut self, text: &str) {
         let mut seen = HashMap::with_capacity(self.slots.len());
         for slot in 0..self.slots.len() {
-            let Some((key, _)) = &self.slots[slot] else { continue };
+            let Some((key, _)) = &self.slots[slot] else {
+                continue;
+            };
             let Some(name) = key.name(text) else { continue };
-            let Some(first) = seen.insert(xxh3_64(name.as_bytes()), slot) else { continue };
+            let Some(first) = seen.insert(xxh3_64(name.as_bytes()), slot) else {
+                continue;
+            };
             let is_same = matches!(&self.slots[first], Some((key, _)) if key.name(text).as_ref() == Some(&name));
             if is_same {
                 seen.insert(xxh3_64(name.as_bytes()), first);

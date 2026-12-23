@@ -147,6 +147,20 @@ class DatabaseTest(unittest.TestCase):
             thread.join()
         self.assertEqual(self.stored(), {"n": 100})
 
+    def test_a_write_waits_for_a_transaction(self):
+        db = rufdb.open(self.path, {"n": 0})
+        other = rufdb.open(self.path, {"n": 100})
+        thread = threading.Thread(target=other.write)
+        with db.transaction() as data:
+            data["n"] += 1
+            thread.start()
+            thread.join(0.1)
+            self.assertTrue(thread.is_alive())
+            # Its own does not.
+            db.write()
+        thread.join()
+        self.assertEqual(self.stored(), {"n": 100})
+
     @unittest.skipUnless(hasattr(signal, "pthread_kill"), "Unix signals")
     def test_signals_are_handled_while_waiting_for_a_transaction(self):
         db = rufdb.open(self.path, {"n": 0})

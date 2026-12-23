@@ -94,7 +94,13 @@ fn a_change_goes_to_the_journal_and_then_to_the_file() {
 
     assert_eq!(on_disk(&path)["n"], 0);
     assert_eq!(stored(&path)["n"], 2);
-    assert!(TextFileSync::new(&path).read().unwrap().unwrap().contains("\"n\": 2"));
+    assert!(
+        TextFileSync::new(&path)
+            .read()
+            .unwrap()
+            .unwrap()
+            .contains("\"n\": 2")
+    );
 
     // Nobody has to ask for it.
     assert!(within(Duration::from_secs(10), || on_disk(&path)["n"] == 2));
@@ -102,7 +108,10 @@ fn a_change_goes_to_the_journal_and_then_to_the_file() {
     assert_eq!(update(&mut db, &set(3)), Since::Unchanged);
 
     close(db);
-    assert_eq!(fs::read_to_string(&path).unwrap(), "{\n  \"n\": 3,\n  \"kept\": 1.0\n}");
+    assert_eq!(
+        fs::read_to_string(&path).unwrap(),
+        "{\n  \"n\": 3,\n  \"kept\": 1.0\n}"
+    );
     if cfg!(unix) {
         assert_eq!(files(&path), ["db.json"]);
     }
@@ -226,7 +235,10 @@ fn a_crash_loses_nothing_that_was_written() {
         let mut next = journal(&path);
         let (_, changes) = next.read().unwrap().unwrap();
         assert_eq!(changes.lines().count(), expected);
-        update(&mut next, &json!([{"op": "add", "path": "/m", "value": end}]).to_string());
+        update(
+            &mut next,
+            &json!([{"op": "add", "path": "/m", "value": end}]).to_string(),
+        );
         assert_eq!(stored(&path), json!({"n": expected, "m": end}));
         close(next);
         assert_eq!(on_disk(&path), json!({"n": expected, "m": end}));
@@ -241,9 +253,15 @@ fn a_crash_while_folding_applies_no_change_twice() {
     fs::write(&path, "[0]").unwrap();
     let mut db = journal(&path);
     update(&mut db, &push(1));
-    let (old, unfolded) = (fs::read(&path).unwrap(), fs::read(beside(&path, "journal")).unwrap());
+    let (old, unfolded) = (
+        fs::read(&path).unwrap(),
+        fs::read(beside(&path, "journal")).unwrap(),
+    );
     assert!(within(Duration::from_secs(10), || on_disk(&path) == json!([0, 1])));
-    let (new, folded) = (fs::read(&path).unwrap(), fs::read(beside(&path, "journal")).unwrap());
+    let (new, folded) = (
+        fs::read(&path).unwrap(),
+        fs::read(beside(&path, "journal")).unwrap(),
+    );
     drop(db);
 
     for (file, log, expected) in [
@@ -334,12 +352,16 @@ fn killed_processes_lose_nothing() {
         let mut db = journal(Path::new(&path));
         let me = process::id().to_string();
         let mut acknowledged = fs::File::create(Path::new(&path).with_file_name(&me)).unwrap();
-        for n in 1_u64.. {
+        let mut n = 0_u64;
+        loop {
+            n += 1;
             let patch = json!([{"op": "add", "path": format!("/{me}"), "value": n}]);
             update(&mut db, &patch.to_string());
             // In place and always as long, so that there is no moment without it.
             acknowledged.rewind().unwrap();
-            acknowledged.write_all(format!("{n:020}").as_bytes()).unwrap();
+            acknowledged
+                .write_all(format!("{n:020}").as_bytes())
+                .unwrap();
         }
     }
 

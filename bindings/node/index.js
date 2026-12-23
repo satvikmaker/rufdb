@@ -100,7 +100,7 @@ class State {
   #catchUp(news, read) {
     this.#isMissing = news === 'missing' || (news === 'replaced' && !this.load(read))
     if (this.#isMissing) {
-      this.#stored = JSON.parse(toText(this.data))
+      this.#stored = JSON.parse(toJSON(this.data))
     } else if (news !== 'replaced') {
       try {
         withChanges(this.#stored, news)
@@ -123,7 +123,7 @@ class State {
     if (isChanged || this.#isMissing) {
       const patch = isChanged ? changes.toPatch() : ''
       try {
-        if (this.#isMissing || changes.isRewritten) this.journal.replace(toText(this.#stored))
+        if (this.#isMissing || changes.isRewritten) this.journal.replace(toJSON(this.#stored))
         else if (flush) this.journal.append(patch, true)
         else this.journal.append(patch)
       } catch (error) {
@@ -475,7 +475,8 @@ export class DataFile {
   }
 
   async write(data) {
-    await this.#file.write(this.#stringify(data))
+    const text = this.#stringify(data)
+    await (this.#stringify === toJSON ? this.#file.writeJson(text) : this.#file.write(text))
   }
 
   lock() {
@@ -500,7 +501,9 @@ export class DataFileSync {
   }
 
   write(data) {
-    this.#file.write(this.#stringify(data))
+    const text = this.#stringify(data)
+    if (this.#stringify === toJSON) this.#file.writeJson(text)
+    else this.#file.write(text)
   }
 
   lock() {
@@ -516,14 +519,15 @@ function parseJSON(text, path) {
   }
 }
 
-function toText(data) {
-  const text = JSON.stringify(data, null, 2)
+// In the file it is indented by two spaces. Doing that here takes much longer.
+function toJSON(data) {
+  const text = JSON.stringify(data)
   // The answer for `undefined`, functions and symbols.
   if (text === undefined) throw new TypeError(`rufdb: ${typeof data} cannot be stored as JSON`)
   return text
 }
 
-const jsonFormat = path => ({ parse: text => parseJSON(text, toPath(path)), stringify: toText })
+const jsonFormat = path => ({ parse: text => parseJSON(text, toPath(path)), stringify: toJSON })
 
 export class JSONFile extends DataFile {
   #path

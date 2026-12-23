@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 
 use futures_util::future::join_all;
 use rufdb::adapters::{DataFile, JsonFile, TextFile};
-use rufdb::{Adapter, Error, Low, Operation};
+use rufdb::{Adapter, Error, Operation, RufDB};
 use tempfile::tempdir;
 use tokio::runtime::Runtime;
 use tokio::time::timeout;
@@ -162,7 +162,7 @@ fn any_number_of_databases_can_wait_for_one_file() {
         .unwrap();
     let tasks: Vec<_> = (0..20)
         .map(|_| {
-            let mut db = Low::new(JsonFile::new(&path), 0);
+            let mut db = RufDB::new(JsonFile::new(&path), 0);
             runtime.spawn(async move {
                 db.transaction(|n| {
                     *n += 1;
@@ -220,7 +220,7 @@ async fn an_abandoned_transaction_keeps_its_lock_until_its_write_ends() {
     for delay in (0..40).map(|i| Duration::from_micros(i * 250)) {
         fs::write(&path, "\"\"").unwrap();
         let file = TextFile::new(&path);
-        let mut db = Low::new(file, String::new());
+        let mut db = RufDB::new(file, String::new());
         let transaction = db.transaction(|text| {
             text.clone_from(&old);
             Ok(())
@@ -229,7 +229,7 @@ async fn an_abandoned_transaction_keeps_its_lock_until_its_write_ends() {
             continue;
         }
         let mut other =
-            rufdb::LowSync::new(rufdb::adapters::TextFileSync::new(&path), String::new());
+            rufdb::RufDBSync::new(rufdb::adapters::TextFileSync::new(&path), String::new());
         let seen = tokio::task::spawn_blocking(move || {
             other.transaction(|text| Ok(std::mem::replace(text, "new".into())))
         });

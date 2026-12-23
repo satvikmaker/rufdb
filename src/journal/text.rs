@@ -61,7 +61,8 @@ fn value_end(text: &str, at: usize) -> Result<usize> {
             }
         }
         _ => {
-            let is_scalar = |byte: &u8| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'+' | b'-' | b'.' | b'E');
+            let is_scalar =
+                |byte: &u8| matches!(byte, b'a'..=b'z' | b'0'..=b'9' | b'+' | b'-' | b'.' | b'E');
             let length = bytes[at.min(bytes.len())..]
                 .iter()
                 .take_while(|byte| is_scalar(byte))
@@ -256,7 +257,10 @@ mod tests {
         while let Some(Item { key, value }) = items.next().unwrap() {
             found.push((&text[key], &text[value]));
         }
-        assert_eq!(found, [("\"a\"", "[1 , 2]"), ("\"b\\\"\"", "{\"c\":\"]}\"}")]);
+        assert_eq!(
+            found,
+            [("\"a\"", "[1 , 2]"), ("\"b\\\"\"", "{\"c\":\"]}\"}")]
+        );
         assert!(Items::of("12").is_none());
         assert!(Items::of("[]").unwrap().next().unwrap().is_none());
     }
@@ -265,7 +269,9 @@ mod tests {
     fn broken_text_is_refused_and_does_not_panic() {
         let whole = json!({"a": [1, "x\\", {"b": null}], "é": "ü"}).to_string();
         for end in 0..whole.len() {
-            let Some(cut) = whole.get(..end) else { continue };
+            let Some(cut) = whole.get(..end) else {
+                continue;
+            };
             assert!(serde_json::from_str::<Value>(cut).is_err());
             let _ = lay_out(cut, 0, &mut String::new());
             if let Some(mut items) = Items::of(cut) {

@@ -111,6 +111,14 @@ impl TextFileSync {
         self.0.write(&text).map_err(|e| js_error(env, &e))
     }
 
+    /// Write JSON that has no layout yet.
+    #[napi]
+    pub fn write_json(&self, env: &Env, json: String) -> Result<()> {
+        journal::lay_out(&json)
+            .and_then(|text| self.0.write(&text))
+            .map_err(|e| js_error(env, &e))
+    }
+
     #[napi]
     pub fn lock(&self, env: &Env) -> Result<Lock> {
         let guard = self.0.lock().map_err(|e| js_error(env, &e))?;
@@ -138,6 +146,12 @@ impl TextFile {
     #[napi]
     pub fn write<'env>(&self, env: &'env Env, text: String) -> Result<PromiseRaw<'env, ()>> {
         promise(env, self.0.write_owned(text))
+    }
+
+    /// Write JSON that has no layout yet.
+    #[napi]
+    pub fn write_json<'env>(&self, env: &'env Env, json: String) -> Result<PromiseRaw<'env, ()>> {
+        promise(env, self.0.write_json_owned(json))
     }
 
     #[napi]
@@ -241,14 +255,16 @@ impl Journal {
                 journal.locked_with(lock);
             }));
         });
-        promise(env, async { receiver.await.expect("the thread always sends") })
+        promise(env, async {
+            receiver.await.expect("the thread always sends")
+        })
     }
 
     #[napi]
-    pub fn replace(&self, env: &Env, text: String) -> Result<()> {
+    pub fn replace(&self, env: &Env, json: String) -> Result<()> {
         let mut journal = self.get();
-        let result = journal.replace(&text);
-        result
+        journal::lay_out(&json)
+            .and_then(|text| journal.replace(&text))
             .and_then(|()| journal.unlock())
             .map_err(|e| js_error(env, &e))
     }

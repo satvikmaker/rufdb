@@ -33,13 +33,13 @@ class Database(Generic[T]):
         self, path: str | PathLike[str], default: T, *, durable: bool = False
     ) -> None:
         self._path = path
-        self._durable = durable
+        self._file = _native.File(path, durable)
         self.data = default
         self.read()
 
     def read(self) -> None:
         """Load the file. Keeps the current data if there is no file yet."""
-        text = _native.read_text(self._path)
+        text = self._file.read()
         if text is not None:
             self.data = self._parse(text)
 
@@ -63,11 +63,11 @@ class Database(Generic[T]):
 
         The block gets the data as it is in the file now, or a copy of `data` if
         there is no file yet. If the block raises, neither the file nor `data`
-        changes. A transaction inside another one on the same file waits for it
-        forever.
+        changes. In the block, do not use another `Database` of the same file for
+        a transaction or a write: that waits for this one, forever.
         """
-        with _native.Lock(self._path):
-            text = _native.read_text(self._path)
+        with self._file:
+            text = self._file.read()
             data = deepcopy(self.data) if text is None else self._parse(text)
             yield data
             self._store(data)
@@ -81,8 +81,12 @@ class Database(Generic[T]):
             raise
 
     def _store(self, data: T) -> None:
-        text = json.dumps(data, indent=2, ensure_ascii=False, allow_nan=False)
-        _native.write_text(self._path, text, self._durable)
+        # Without `indent`, which makes it several times slower. That is added in
+        # the native part.
+        text = json.dumps(
+            data, ensure_ascii=False, allow_nan=False, separators=(",", ":")
+        )
+        self._file.write(text)
 
 
 def open(

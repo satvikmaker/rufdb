@@ -35,6 +35,15 @@ use background::Job;
 use document::Document;
 use log::{Base, HEADER, Header, Lines};
 
+/// JSON text laid out as every JSON file here is, with two spaces. The JSON
+/// writers of JavaScript and Python are several times as fast without that.
+pub fn lay_out(json: &str) -> Result<String, Error> {
+    // Not much is saved by a closer guess.
+    let mut text = String::with_capacity(json.len() * 2);
+    text::lay_out(json, 0, &mut text).map_err(|text::Malformed| Error::custom("not JSON"))?;
+    Ok(text)
+}
+
 fn journal_path(path: &Path) -> Result<PathBuf, Error> {
     fs::sibling(Operation::Write, path, "journal")
 }
@@ -102,7 +111,8 @@ impl Snapshot {
                     log: None,
                 }));
             };
-            if let Some(known) = header.find(|base| base.hash == hash && base.id.length == id.length)
+            if let Some(known) =
+                header.find(|base| base.hash == hash && base.id.length == id.length)
             {
                 base.at = known.at;
                 let start = usize::try_from(header.offset(known.at)).unwrap_or(usize::MAX);
@@ -434,9 +444,8 @@ impl Journal {
         self.line.clear();
         log::push_line(patch, header.epoch, seen.at, &mut self.line);
         let offset = header.offset(seen.at);
-        let result = log::write_at(file, &self.line, offset).and_then(|()| {
-            if flush { file.sync_data() } else { Ok(()) }
-        });
+        let result = log::write_at(file, &self.line, offset)
+            .and_then(|()| if flush { file.sync_data() } else { Ok(()) });
         if let Err(e) = result {
             // The checksum of half a line is wrong, so this is only to be tidy.
             let _ = file.set_len(offset);

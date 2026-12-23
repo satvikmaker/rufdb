@@ -80,7 +80,11 @@ pub(crate) enum Flush {
 
 impl Flush {
     pub(crate) fn if_durable(durable: bool) -> Self {
-        if durable { Self::Everything } else { Self::Never }
+        if durable {
+            Self::Everything
+        } else {
+            Self::Never
+        }
     }
 }
 
@@ -385,7 +389,11 @@ pub(crate) fn exists(path: &Path) -> bool {
 }
 
 /// Open `path`, creating its directory first if that is what was missing.
-pub(crate) fn open_sibling(op: Operation, path: &Path, options: &OpenOptions) -> Result<File, Error> {
+pub(crate) fn open_sibling(
+    op: Operation,
+    path: &Path,
+    options: &OpenOptions,
+) -> Result<File, Error> {
     let result = match options.open(path) {
         Err(e) if e.kind() == ErrorKind::NotFound => {
             let parent = directory(path);

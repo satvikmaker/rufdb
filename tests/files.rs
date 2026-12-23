@@ -280,7 +280,7 @@ mod unix {
         let dir = tempdir().unwrap();
         let file = JsonFileSync::new(dir.path().join("db.json")).durable();
         file.write(&1).unwrap();
-        let mut db = rufdb::LowSync::new(file, 1);
+        let mut db = rufdb::RufDBSync::new(file, 1);
         with_mode(dir.path(), 0o300, || {
             let change = |n: &mut i32| {
                 *n = 2;

@@ -2,7 +2,7 @@
 //!
 //! The data is an ordinary Rust value. Change it with ordinary Rust, and rufdb
 //! keeps it in a JSON file you can read, diff and edit. A write replaces the
-//! file atomically, and [transactions](LowSync::transaction) keep several
+//! file atomically, and [transactions](RufDBSync::transaction) keep several
 //! processes from losing each other's changes.
 //!
 //! ```no_run
@@ -33,8 +33,8 @@
 //! }
 //! ```
 //!
-//! [`open`] is a [`LowSync`] over a [`JsonFileSync`](adapters::JsonFileSync),
-//! and [`open_async`] a [`Low`] over a [`JsonFile`](adapters::JsonFile). Pair
+//! [`open`] is a [`RufDBSync`] over a [`JsonFileSync`](adapters::JsonFileSync),
+//! and [`open_async`] a [`RufDB`] over a [`JsonFile`](adapters::JsonFile). Pair
 //! them with other [`adapters`] to use another file format, memory, or storage
 //! of your own.
 //!
@@ -50,6 +50,7 @@
 
 mod adapter;
 pub mod adapters;
+mod database;
 mod error;
 #[cfg(feature = "ffi")]
 pub mod ffi;
@@ -57,7 +58,6 @@ mod fs;
 #[doc(hidden)]
 pub mod journal;
 mod json;
-mod low;
 mod merge;
 
 use std::path::PathBuf;
@@ -66,8 +66,8 @@ use serde::Serialize;
 use serde::de::DeserializeOwned;
 
 pub use adapter::{Adapter, LockGuard, SyncAdapter};
+pub use database::{Low, LowSync, RufDB, RufDBSync};
 pub use error::{Error, Operation};
-pub use low::{Low, LowSync};
 pub use merge::json_merge_patch;
 
 /// Open the JSON file at `path`, using `default_data` if it does not exist yet.
@@ -76,8 +76,8 @@ pub use merge::json_merge_patch;
 pub fn open<T: Serialize + DeserializeOwned>(
     path: impl Into<PathBuf>,
     default_data: T,
-) -> Result<LowSync<T>, Error> {
-    let mut db = LowSync::new(adapters::JsonFileSync::new(path), default_data);
+) -> Result<RufDBSync<T>, Error> {
+    let mut db = RufDBSync::new(adapters::JsonFileSync::new(path), default_data);
     db.read()?;
     Ok(db)
 }
@@ -87,8 +87,8 @@ pub fn open<T: Serialize + DeserializeOwned>(
 pub async fn open_async<T: Serialize + DeserializeOwned + Send + 'static>(
     path: impl Into<PathBuf>,
     default_data: T,
-) -> Result<Low<T>, Error> {
-    let mut db = Low::new(adapters::JsonFile::new(path), default_data);
+) -> Result<RufDB<T>, Error> {
+    let mut db = RufDB::new(adapters::JsonFile::new(path), default_data);
     db.read().await?;
     Ok(db)
 }

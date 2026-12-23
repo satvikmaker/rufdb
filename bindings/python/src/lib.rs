@@ -10,6 +10,7 @@ use std::sync::Mutex;
 use pyo3::exceptions::{PyOSError, PyValueError};
 use pyo3::prelude::*;
 use rufdb::adapters::TextFileSync;
+use rufdb::journal::lay_out;
 use rufdb::{Error, LockGuard, SyncAdapter};
 
 /// An `OSError` with its `errno` and `filename`, from which Python picks the
@@ -28,47 +29,57 @@ fn py_error(error: Error) -> PyErr {
     PyValueError::new_err(error.to_string())
 }
 
-#[pyfunction]
-fn read_text(py: Python<'_>, path: PathBuf) -> PyResult<Option<String>> {
-    py.detach(|| TextFileSync::new(path).read())
-        .map_err(py_error)
+/// Do something that may wait for a lock. When a signal comes, run its handler and
+/// go on waiting, unless the handler raises: as Python's own calls do.
+fn waiting<T: Send>(
+    py: Python<'_>,
+    work: impl Fn() -> Result<T, Error> + Send + Sync,
+) -> PyResult<T> {
+    loop {
+        match py.detach(&work) {
+            Err(e) if e.io_kind() == Some(ErrorKind::Interrupted) => py.check_signals()?,
+            result => return result.map_err(py_error),
+        }
+    }
 }
 
-#[pyfunction]
-fn write_text(py: Python<'_>, path: PathBuf, text: String, durable: bool) -> PyResult<()> {
-    let file = TextFileSync::new(path);
-    let file = if durable { file.durable() } else { file };
-    py.detach(|| file.write(&text)).map_err(py_error)
-}
-
-/// `with Lock(path):` holds the transaction lock of a file.
-#[pyclass]
-struct Lock {
-    path: PathBuf,
+/// A JSON file. `with file:` holds its transaction lock, and what is written
+/// through the same object meanwhile is a part of the transaction.
+#[pyclass(frozen)]
+struct File {
+    file: TextFileSync,
     held: Mutex<Option<LockGuard>>,
 }
 
+impl File {
+    fn hold(&self, guard: Option<LockGuard>) {
+        *self.held.lock().expect("nothing panics while holding it") = guard;
+    }
+}
+
 #[pymethods]
-impl Lock {
+impl File {
     #[new]
-    fn new(path: PathBuf) -> Self {
+    fn new(path: PathBuf, durable: bool) -> Self {
+        let file = TextFileSync::new(path);
         Self {
-            path,
+            file: if durable { file.durable() } else { file },
             held: Mutex::new(None),
         }
     }
 
+    fn read(&self, py: Python<'_>) -> PyResult<Option<String>> {
+        py.detach(|| self.file.read()).map_err(py_error)
+    }
+
+    /// Replace the file with the same JSON, indented by two spaces.
+    fn write(&self, py: Python<'_>, json: String) -> PyResult<()> {
+        let text = py.detach(|| lay_out(&json)).map_err(py_error)?;
+        waiting(py, || self.file.write(&text))
+    }
+
     fn __enter__(&self, py: Python<'_>) -> PyResult<()> {
-        let guard = loop {
-            let result = py.detach(|| TextFileSync::new(&self.path).lock());
-            match result {
-                // A signal came. As Python's own calls do, run its handler and
-                // go on waiting, unless the handler raises.
-                Err(e) if e.io_kind() == Some(ErrorKind::Interrupted) => py.check_signals()?,
-                result => break result.map_err(py_error)?,
-            }
-        };
-        *self.held.lock().expect("nothing panics while holding it") = Some(guard);
+        self.hold(Some(waiting(py, || self.file.lock())?));
         Ok(())
     }
 
@@ -78,12 +89,12 @@ impl Lock {
         _value: &Bound<'_, PyAny>,
         _traceback: &Bound<'_, PyAny>,
     ) {
-        *self.held.lock().expect("nothing panics while holding it") = None;
+        self.hold(None);
     }
 }
 
 #[pymodule]
 mod _native {
     #[pymodule_export]
-    use super::{Lock, read_text, write_text};
+    use super::File;
 }

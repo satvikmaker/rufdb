@@ -7,11 +7,11 @@ use crate::error::Error;
 /// A database: your data in memory, and an adapter that loads and stores it.
 ///
 /// ```
-/// use rufdb::LowSync;
+/// use rufdb::RufDBSync;
 /// use rufdb::adapters::MemorySync;
 ///
 /// # fn main() -> Result<(), rufdb::Error> {
-/// let mut db = LowSync::new(MemorySync::new(), vec!["a"]);
+/// let mut db = RufDBSync::new(MemorySync::new(), vec!["a"]);
 /// db.data.push("b");
 /// db.write()?;
 /// db.update(|items| items.push("c"))?;
@@ -21,11 +21,11 @@ use crate::error::Error;
 /// ```
 ///
 /// The adapter is a JSON file unless the type names another, so what
-/// [`open`](crate::open) returns is a `LowSync<T>`:
+/// [`open`](crate::open) returns is a `RufDBSync<T>`:
 ///
 /// ```no_run
 /// struct App {
-///     visits: rufdb::LowSync<u64>,
+///     visits: rufdb::RufDBSync<u64>,
 /// }
 ///
 /// # fn main() -> Result<(), rufdb::Error> {
@@ -34,12 +34,12 @@ use crate::error::Error;
 /// # }
 /// ```
 #[derive(Debug)]
-pub struct LowSync<T, A = JsonFileSync<T>> {
+pub struct RufDBSync<T, A = JsonFileSync<T>> {
     pub adapter: A,
     pub data: T,
 }
 
-impl<T, A: SyncAdapter<T>> LowSync<T, A> {
+impl<T, A: SyncAdapter<T>> RufDBSync<T, A> {
     /// Pair an adapter with the data to use until something is stored.
     /// Touches no storage; call [`read`](Self::read) to load.
     pub fn new(adapter: A, default_data: T) -> Self {
@@ -110,26 +110,26 @@ impl<T, A: SyncAdapter<T>> LowSync<T, A> {
     }
 }
 
-/// The async counterpart of [`LowSync`]. A `Low<T>` is what
+/// The async counterpart of [`RufDBSync`]. A `RufDB<T>` is what
 /// [`open_async`](crate::open_async) returns.
 ///
 /// ```
-/// use rufdb::Low;
+/// use rufdb::RufDB;
 /// use rufdb::adapters::Memory;
 ///
 /// # async fn example() -> Result<(), rufdb::Error> {
-/// let mut db = Low::new(Memory::new(), 0);
+/// let mut db = RufDB::new(Memory::new(), 0);
 /// db.update(|n| *n += 1).await?;
 /// # Ok(())
 /// # }
 /// ```
 #[derive(Debug)]
-pub struct Low<T, #[cfg(feature = "async")] A = JsonFile<T>, #[cfg(not(feature = "async"))] A> {
+pub struct RufDB<T, #[cfg(feature = "async")] A = JsonFile<T>, #[cfg(not(feature = "async"))] A> {
     pub adapter: A,
     pub data: T,
 }
 
-impl<T, A: Adapter<T>> Low<T, A> {
+impl<T, A: Adapter<T>> RufDB<T, A> {
     /// Pair an adapter with the data to use until something is stored.
     /// Touches no storage; call [`read`](Self::read) to load.
     pub fn new(adapter: A, default_data: T) -> Self {
@@ -161,7 +161,7 @@ impl<T, A: Adapter<T>> Low<T, A> {
         self.write().await
     }
 
-    /// Read, change and store as one step. See [`LowSync::transaction`].
+    /// Read, change and store as one step. See [`RufDBSync::transaction`].
     pub async fn transaction<R>(
         &mut self,
         change: impl FnOnce(&mut T) -> Result<R, Error>,
@@ -178,3 +178,14 @@ impl<T, A: Adapter<T>> Low<T, A> {
         Ok(result)
     }
 }
+
+/// Another name for [`RufDBSync`], from lowdb, and the only one before 3.0.
+pub type LowSync<T, A = JsonFileSync<T>> = RufDBSync<T, A>;
+
+/// Another name for [`RufDB`], from lowdb, and the only one before 3.0.
+#[cfg(feature = "async")]
+pub type Low<T, A = JsonFile<T>> = RufDB<T, A>;
+
+/// Another name for [`RufDB`], from lowdb, and the only one before 3.0.
+#[cfg(not(feature = "async"))]
+pub type Low<T, A> = RufDB<T, A>;

@@ -54,7 +54,7 @@ pub enum Operation {
     /// Making a [durable](crate::adapters::JsonFileSync::durable) write's
     /// directory entry reach the device. The new contents may already be there.
     Flush,
-    /// Taking the lock of a [transaction](crate::LowSync::transaction).
+    /// Taking the lock of a [transaction](crate::RufDBSync::transaction).
     Lock,
 }
 

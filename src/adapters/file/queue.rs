@@ -40,10 +40,16 @@ struct Shared {
     lock: Mutex<Weak<File>>,
 }
 
+enum Text {
+    Ready(String),
+    /// JSON that has no layout yet.
+    Compact(String),
+}
+
 /// Writes are numbered in call order. `waiting` is always the newest.
 struct Queue {
     newest: u64,
-    waiting: Option<String>,
+    waiting: Option<Text>,
     /// Whether `waiting`, or a write folded into it, has to be durable.
     durable: bool,
     /// The newest write that has finished, and how it went. It stands for every
@@ -136,6 +142,20 @@ impl TextFile {
         &self,
         text: String,
     ) -> impl Future<Output = Result<(), Error>> + Send + use<> {
+        self.enqueue(Text::Ready(text))
+    }
+
+    /// For the language bindings: like [`write_owned`](Self::write_owned) of the
+    /// same JSON, indented by two spaces.
+    #[doc(hidden)]
+    pub fn write_json_owned(
+        &self,
+        json: String,
+    ) -> impl Future<Output = Result<(), Error>> + Send + use<> {
+        self.enqueue(Text::Compact(json))
+    }
+
+    fn enqueue(&self, text: Text) -> impl Future<Output = Result<(), Error>> + Send + use<> {
         let Self { file, durable } = self.clone();
         let number = {
             let mut queue = locked(&file.queue);
@@ -168,7 +188,11 @@ impl TextFile {
             blocking(move || {
                 let _turn = turn;
                 let flush = Flush::if_durable(durable);
-                let outcome = journal::replace(&file.path, &text, flush, transaction_lock);
+                let outcome = match text {
+                    Text::Ready(text) => Ok(text),
+                    Text::Compact(json) => journal::lay_out(&json),
+                }
+                .and_then(|text| journal::replace(&file.path, &text, flush, transaction_lock));
                 let mut queue = locked(&file.queue);
                 queue.finished = covers;
                 queue.outcome = outcome.clone();

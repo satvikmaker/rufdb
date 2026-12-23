@@ -159,7 +159,7 @@ fn read(file: &Path) -> Result<Value, Error> {
 }
 
 fn edit(file: &Path, change: impl FnOnce(&mut Value) -> Result<(), Error>) -> Result<(), Error> {
-    rufdb::LowSync::new(JsonFileSync::new(file), Value::Object(Map::new())).transaction(change)
+    rufdb::RufDBSync::new(JsonFileSync::new(file), Value::Object(Map::new())).transaction(change)
 }
 
 fn segments(path: &str) -> Result<Vec<&str>, Error> {

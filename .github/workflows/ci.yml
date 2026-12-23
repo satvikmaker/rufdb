@@ -107,6 +107,10 @@ jobs:
         working-directory: bindings/node
       - run: pip install ./bindings/python
       - run: node website/check-examples.js
+      - name: Several languages with one file
+        run: |
+          cargo build --features cli
+          python tests/together.py target/debug/rufdb
 
   python:
     name: python ${{ matrix.python }} (${{ matrix.os }})

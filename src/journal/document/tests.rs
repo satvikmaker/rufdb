@@ -86,7 +86,14 @@ fn what_does_not_fit_is_refused() {
         }
         assert_eq!(patched(text, &json!([patch])), Err(DoesNotFit), "{patch}");
     }
-    for patch in ["", "{}", "[1]", "[{\"op\":\"add\",\"path\":\"/x\"}]", "[{}]", "["] {
+    for patch in [
+        "",
+        "{}",
+        "[1]",
+        "[{\"op\":\"add\",\"path\":\"/x\"}]",
+        "[{}]",
+        "[",
+    ] {
         assert!(Document::new(text).apply(patch).is_err(), "{patch}");
     }
     let deep = "/a".repeat(MAX_PATH + 1);

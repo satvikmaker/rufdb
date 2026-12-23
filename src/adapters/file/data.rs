@@ -39,7 +39,7 @@ impl<T> Format<T> {
 /// write it.
 ///
 /// ```no_run
-/// use rufdb::LowSync;
+/// use rufdb::RufDBSync;
 /// use rufdb::adapters::DataFileSync;
 ///
 /// # fn main() -> Result<(), rufdb::Error> {
@@ -49,7 +49,7 @@ impl<T> Format<T> {
 ///     |text| Ok(text.lines().map(str::to_owned).collect()),
 ///     |items: &Vec<String>| Ok(items.join("\n")),
 /// );
-/// let mut db = LowSync::new(file, vec![]);
+/// let mut db = RufDBSync::new(file, vec![]);
 /// db.read()?;
 /// db.update(|items| items.push("buy milk".into()))?;
 /// # Ok(())
