@@ -144,21 +144,30 @@ const promises = [
     </section>
 
     <section>
+      <h2>Fast, whatever the size</h2>
+      <p>
+        lowdb 7 writes the whole file for every change. <code>RufDB</code> writes only what changed,
+        and puts it into <code>db.json</code> in the background. lowdb 8 is as quick, but its file is
+        no longer plain JSON, and only one program may open it.
+      </p>
+      <div class="results">
+        <Results />
+        <p><a href={url('docs/project/comparison/')}>How this was measured, and everything else that was</a></p>
+      </div>
+    </section>
+
+    <section>
       <h2>Coming from lowdb</h2>
       <p>
         Code written for lowdb 7 runs on rufdb: change the import, and keep your code and your
-        file. rufdb passes lowdb 7’s own tests. Then move to <code>RufDB</code>, one line at a time,
-        for updates that write only what changed.
+        file. rufdb passes lowdb 7’s own tests. When you are ready, move on to <code>RufDB</code>
+        for the fast updates. <a href={url('docs/from-lowdb/')}>How to move</a>
       </p>
       <Code
         lang="diff"
         frame="none"
         code={`- import { JSONFilePreset } from 'lowdb/node'\n+ import { JSONFilePreset } from 'rufdb/node'`}
       />
-      <div class="results">
-        <Results />
-        <p><a href={url('docs/project/comparison/')}>How this was measured, and everything else that was</a></p>
-      </div>
     </section>
 
     <section>
