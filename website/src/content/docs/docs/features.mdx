@@ -28,7 +28,7 @@ There are no tables, no schema and no query language. You get objects and arrays
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('shop.json'), {
   orders: [
@@ -97,7 +97,7 @@ It is typed as well: TypeScript infers the type from your default data, the Pyth
 In JavaScript, rufdb notices which parts of the data your function touches, and writes only those. Changing one of 10,000 records takes about 4 microseconds. Writing the whole file, as lowdb 7 does, takes 8 milliseconds, [two thousand times as long](/rufdb/docs/project/comparison/).
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const users = Array.from({ length: 10_000 }, (_, id) => ({ id, name: `User ${id}`, visits: 0 }))
 const db = new RufDB(new JSONFile('users.json'), { users })
@@ -127,7 +127,7 @@ Your server runs in four processes. A cron job cleans up at night. You fix somet
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('stock.json'), { left: 3 })
 
@@ -192,7 +192,7 @@ If your function fails, nothing has happened. [More on transactions](/rufdb/docs
 JavaScript, Python, Rust, C and the shell use the same code to read and write, and the same lock. They can work on one file at the same moment. [What to watch for when they do](/rufdb/docs/guides/several-languages/)
 
 ```js title="server.js"
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { signups: [] })
 await db.update(({ signups }) => signups.push({ email: 'ada@example.com' }))
@@ -216,7 +216,7 @@ A program that has written a file has only given it to the operating system, whi
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('orders.json', { durable: true }), { orders: [] })
 await db.update(({ orders }) => orders.push({ id: 1 }))
@@ -259,7 +259,7 @@ It costs from a fraction of a millisecond to many milliseconds, depending on the
 In JavaScript and Rust, an adapter decides where the data goes. There are adapters for JSON files, for any other text format, for plain text and for memory. Your own needs two functions.
 
 ```js
-import { DataFile, RufDB } from 'rufdb'
+import { DataFile, RufDB } from 'rufdb-js'
 
 // One item per line.
 const todo = new RufDB(
@@ -280,7 +280,7 @@ Programs that were written for lowdb 7 run on rufdb. Change the import, and keep
 
 ```diff lang="js"
 - import { JSONFilePreset } from 'lowdb/node'
-+ import { JSONFilePreset } from 'rufdb/node'
++ import { JSONFilePreset } from 'rufdb-js/node'
 ```
 
 rufdb passes lowdb 7's own tests. [Coming from lowdb](/rufdb/docs/from-lowdb/)

@@ -117,7 +117,7 @@ const results = [...samples].map(([{ what, name, records }, rounds]) => {
   return result
 })
 
-const { version } = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.resolve('rufdb'))))
+const { version } = JSON.parse(fs.readFileSync(new URL('package.json', import.meta.resolve('rufdb-js'))))
 const report = {
   date: new Date().toISOString().slice(0, 10),
   versions: { rufdb: version, 'lowdb 7': '7.0.1', 'lowdb 8': '8.0.3', node: process.versions.node },

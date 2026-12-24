@@ -12,6 +12,7 @@ The fast one. In JavaScript, an update takes a few microseconds, however large t
 - `update` in `RufDB` is a transaction: it starts from what is in the file, and nothing changes if it fails.
 - `close()`, and `await using`, put everything into `db.json` and leave no other file behind. That also happens by itself when the program ends.
 - Rust: `RufDB` and `RufDBSync` are the names of the database types.
+- The JavaScript package is on npm, as `rufdb-js`. npm does not allow the name `rufdb`: it is too close to that of another package.
 
 ### Faster
 
@@ -35,7 +36,7 @@ Compared to 2.0, with 10,000 records:
 
 ## 2.0.0
 
-The first version on crates.io, npm and PyPI. Versions 0.1 and 0.2 existed only in this repository; everything below is compared to 0.2.
+The first version on crates.io and PyPI. Versions 0.1 and 0.2 existed only in this repository; everything below is compared to 0.2.
 
 ### New
 
@@ -65,7 +66,7 @@ The first version on crates.io, npm and PyPI. Versions 0.1 and 0.2 existed only 
 
 ### Changed
 
-- The npm package is `rufdb`, and was `@rufdb/node`. The Python module is `rufdb`, and was `rufdb_py`.
+- The JavaScript package is no longer called `@rufdb/node`. The Python module is `rufdb`, and was `rufdb_py`.
 - `RufDbError` is `rufdb::Error`, and always says which file it is about. Your own errors go into it with `Error::custom`.
 - `JSONFile` and `JSONFileSync` are `JsonFile` and `JsonFileSync` in Rust.
 - `LocalStorage` and `SessionStorage` are one adapter, `WebStorage`.

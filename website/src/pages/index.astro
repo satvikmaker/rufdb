@@ -11,7 +11,7 @@ import comparison from '../data/comparison.json'
 const url = (path: string) => `${import.meta.env.BASE_URL.replace(/\/$/, '')}/${path}`
 const repository = 'https://github.com/satvikmaker/rufdb'
 
-const javascript = `import { JSONFile, RufDB } from 'rufdb'
+const javascript = `import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { posts: [] })
 await db.read()
@@ -58,7 +58,7 @@ rufdb_free_string(json);
 rufdb_close(db);`
 
 const languages = [
-  { label: 'JavaScript', install: 'npm install rufdb', code: javascript, lang: 'js', href: 'docs/reference/javascript/' },
+  { label: 'JavaScript', install: 'npm install rufdb-js', code: javascript, lang: 'js', href: 'docs/reference/javascript/' },
   { label: 'Python', install: 'pip install rufdb', code: python, lang: 'python', href: 'docs/reference/python/' },
   { label: 'Rust', install: 'cargo add rufdb', code: rust, lang: 'rust', href: 'docs/reference/rust/' },
   { label: 'Shell', install: 'cargo install rufdb --features cli', code: shell, lang: 'sh', href: 'docs/reference/cli/' },
@@ -289,7 +289,7 @@ const next = [
       <Code
         lang="diff"
         frame="none"
-        code={`- import { JSONFilePreset } from 'lowdb/node'\n+ import { JSONFilePreset } from 'rufdb/node'`}
+        code={`- import { JSONFilePreset } from 'lowdb/node'\n+ import { JSONFilePreset } from 'rufdb-js/node'`}
       />
     </section>
 

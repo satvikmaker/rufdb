@@ -15,8 +15,8 @@ import {
   RufDB,
   RufDBSync,
   type SyncAdapter
-} from 'rufdb'
-import { TextFile, TextFileSync } from 'rufdb/node'
+} from 'rufdb-js'
+import { TextFile, TextFileSync } from 'rufdb-js/node'
 
 type Data = { posts: { title: string; views: number }[] }
 

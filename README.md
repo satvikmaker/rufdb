@@ -6,7 +6,7 @@
 
 **A JSON file you can trust with your data.**
 
-[![npm](https://img.shields.io/npm/v/rufdb?color=c2410c&label=npm)](https://www.npmjs.com/package/rufdb)
+[![npm](https://img.shields.io/npm/v/rufdb-js?color=c2410c&label=npm)](https://www.npmjs.com/package/rufdb-js)
 [![PyPI](https://img.shields.io/pypi/v/rufdb?color=c2410c&label=PyPI)](https://pypi.org/project/rufdb/)
 [![crates.io](https://img.shields.io/crates/v/rufdb?color=c2410c&label=crates.io)](https://crates.io/crates/rufdb)
 [![CI](https://img.shields.io/github/actions/workflow/status/satvikmaker/rufdb/ci.yml?branch=main&label=CI)](https://github.com/satvikmaker/rufdb/actions/workflows/ci.yml)
@@ -26,10 +26,10 @@ rufdb is written in Rust, with packages for **JavaScript**, **Python** and **Rus
 
 ## Quick look
 
-**JavaScript**: `npm install rufdb`
+**JavaScript**: `npm install rufdb-js`
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { posts: [] })
 await db.read()
@@ -93,7 +93,7 @@ $ rufdb db.json get posts.0.title
 ### Transactions
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('stock.json'), { left: 10 })
 
@@ -149,7 +149,7 @@ Change the import. Your code and your `db.json` stay as they are.
 
 ```diff
 - import { JSONFilePreset } from 'lowdb/node'
-+ import { JSONFilePreset } from 'rufdb/node'
++ import { JSONFilePreset } from 'rufdb-js/node'
 ```
 
 `Low`, `LowSync` and the presets work like lowdb 7's, and pass its own tests. They also write the whole file for every change, like lowdb 7. When you are ready, move to `RufDB` for the fast updates. The [guide](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) shows how, and lists the few differences.
@@ -158,7 +158,7 @@ Change the import. Your code and your `db.json` stay as they are.
 
 | | Install | Needs | Reference |
 |---|---|---|---|
-| **JavaScript** | `npm install rufdb` | Node.js 22.12 | [Docs](https://satvikmaker.github.io/rufdb/docs/reference/javascript/) |
+| **JavaScript** | `npm install rufdb-js` | Node.js 22.12 | [Docs](https://satvikmaker.github.io/rufdb/docs/reference/javascript/) |
 | **Python** | `pip install rufdb` | Python 3.11 | [Docs](https://satvikmaker.github.io/rufdb/docs/reference/python/) |
 | **Rust** | `cargo add rufdb` | Rust 1.89 | [Docs](https://satvikmaker.github.io/rufdb/docs/reference/rust/), [docs.rs](https://docs.rs/rufdb) |
 | **Command line** | `cargo install rufdb --features cli` | Rust 1.89 | [Docs](https://satvikmaker.github.io/rufdb/docs/reference/cli/) |

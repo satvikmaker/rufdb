@@ -11,7 +11,7 @@ import { TabItem, Tabs } from '@astrojs/starlight/components'
 <TabItem label="JavaScript">
 
 ```sh
-npm install rufdb
+npm install rufdb-js
 ```
 
 Node.js 22.12 or newer, on Linux, macOS and Windows.
@@ -51,7 +51,7 @@ cargo install rufdb --features cli
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 // Load db.json, or start from the default if there is none yet.
 const db = new RufDB(new JSONFile('db.json'), { posts: [] })
@@ -140,7 +140,7 @@ There is no query language. The data is already in memory, so filter, sort and c
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), {
   posts: [
@@ -210,7 +210,7 @@ A cron job, a second server process, a script you run by hand: as soon as someth
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('stock.json'), { left: 10 })
 
@@ -265,7 +265,7 @@ A missing file is not an error: you get the default. A file that is not valid JS
 
 ```js
 import { writeFile } from 'node:fs/promises'
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 await writeFile('db.json', '{ "posts": [')
 

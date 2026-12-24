@@ -14,7 +14,7 @@ Add, find, change and remove. Keep the records in an object with the ID as the k
 
 ```js
 import { randomUUID } from 'node:crypto'
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('users.json'), { users: {} })
 await db.read()
@@ -142,7 +142,7 @@ Your next version will have a setting that the files of your users do not have y
 ```js
 import { homedir } from 'node:os'
 import { join } from 'node:path'
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const defaults = { theme: 'light', fontSize: 14, telemetry: false }
 
@@ -230,7 +230,7 @@ One `db` for the whole server. Requests that come in at the same time are done o
 ```js title="server.js"
 import { createServer } from 'node:http'
 import { text } from 'node:stream/consumers'
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { notes: [] })
 await db.read()
@@ -266,7 +266,7 @@ One program puts jobs in, and any number of others take them out. Taking a job i
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('jobs.json'), { waiting: [], failed: [] })
 
@@ -321,7 +321,7 @@ A program that is killed while it works on a job takes that job with it. If that
 ## A cache that forgets
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('cache.json'), {})
 await db.read()
@@ -357,7 +357,7 @@ Keep the last hundred entries, and drop what is older:
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('history.json'), [])
 
@@ -403,7 +403,7 @@ print(len(db.data), db.data[0]["event"])  # 100 event 51
 Keep a version number in the file, and bring old files up to date when you open them. It is one transaction: if a step fails, the file is as it was, and if two copies of your program start at once, only the first one has anything to do.
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const steps = [
   // Version 1: tags are lists.
@@ -442,7 +442,7 @@ Read it, and write it somewhere else. The copy is complete, whatever other progr
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFile } from 'rufdb'
+import { JSONFile } from 'rufdb-js'
 
 await new JSONFile('db.json').write({ posts: ['Hello'] })
 
@@ -469,7 +469,7 @@ rufdb db.json get > "backups/$(date +%F).json"
 When a JavaScript program ends by itself, `db.json` has everything, and the files beside it are gone. A signal ends it before it can do that. Nothing is lost then: the next program to open the file finds the changes. To tidy up all the same, close the database yourself:
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { visits: 0 })
 await db.update(data => data.visits++)

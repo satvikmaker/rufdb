@@ -9,7 +9,7 @@ import test from 'node:test'
 import { setTimeout as sleep } from 'node:timers/promises'
 
 import lodash from 'lodash'
-import { JSONFile, JSONFileSync, Low, Memory, RufDB, RufDBSync } from 'rufdb'
+import { JSONFile, JSONFileSync, Low, Memory, RufDB, RufDBSync } from 'rufdb-js'
 
 import { readJSON, temporaryFile } from './helpers.js'
 
@@ -23,7 +23,7 @@ const lockOf = file => path.join(path.dirname(file), `.${path.basename(file)}.lo
 
 const run = (script, options) =>
   spawn(process.execPath, ['--input-type=module', '-e', script], { stdio: 'inherit', ...options })
-const rufdb = JSON.stringify(import.meta.resolve('rufdb'))
+const rufdb = JSON.stringify(import.meta.resolve('rufdb-js'))
 
 /** The same small random numbers every time. */
 function randomNumbers(seed) {

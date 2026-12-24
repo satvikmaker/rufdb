@@ -10,7 +10,7 @@ A database has two parts: the data, and an **adapter** that loads and stores it.
 `DataFile` keeps data in any text format, given a function to parse it and one to write it. The file is written as [safely](/rufdb/docs/guides/safe-writes/) as a JSON one, and transactions work. Every change writes the whole file, though: only `JSONFile` can do with less.
 
 ```js
-import { DataFile, RufDB } from 'rufdb'
+import { DataFile, RufDB } from 'rufdb-js'
 
 const file = new DataFile('todo.txt', {
   parse: text => text.split('\n'),
@@ -58,7 +58,7 @@ The same two functions can encrypt and decrypt.
 An adapter is anything with `read` and `write`. `read` returns `null` in JavaScript, or `None` in Rust, when nothing is stored yet.
 
 ```js
-import { RufDB } from 'rufdb'
+import { RufDB } from 'rufdb-js'
 
 class MapAdapter {
   constructor(map, key) {

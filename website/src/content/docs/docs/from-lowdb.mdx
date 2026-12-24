@@ -9,16 +9,16 @@ Code written for lowdb 7 runs on rufdb with one change. It reads the `db.json` y
 
 ```sh
 npm uninstall lowdb
-npm install rufdb
+npm install rufdb-js
 ```
 
-Replace `lowdb` with `rufdb` in every import. The rest of your code stays as it is.
+Replace `lowdb` with `rufdb-js` in every import. The rest of your code stays as it is.
 
 ```diff lang="js"
 - import { Low } from 'lowdb'
 - import { JSONFile, JSONFilePreset } from 'lowdb/node'
-+ import { Low } from 'rufdb'
-+ import { JSONFile, JSONFilePreset } from 'rufdb/node'
++ import { Low } from 'rufdb-js'
++ import { JSONFile, JSONFilePreset } from 'rufdb-js/node'
 ```
 
 `Low`, `LowSync`, `JSONFilePreset`, `JSONFileSyncPreset`, `JSONFile`, `JSONFileSync`, `TextFile`, `TextFileSync`, `DataFile`, `DataFileSync`, `Memory` and `MemorySync` are all there, with the same arguments and types. Your own adapters work too. rufdb runs lowdb 7.0.1's own tests for them on every change, on Linux, macOS and Windows.
@@ -30,8 +30,8 @@ Replace `lowdb` with `rufdb` in every import. The rest of your code stays as it 
 `Low` works like lowdb's, and so it also writes the whole file for every change. `RufDB` writes only what changed, which is [about a thousand times faster](/rufdb/docs/project/comparison/) for a file with 10,000 records, and every update is a transaction.
 
 ```diff lang="js"
-- import { JSONFilePreset } from 'rufdb/node'
-+ import { JSONFile, RufDB } from 'rufdb'
+- import { JSONFilePreset } from 'rufdb-js/node'
++ import { JSONFile, RufDB } from 'rufdb-js'
 
 - const db = await JSONFilePreset('db.json', { posts: [] })
 + const db = new RufDB(new JSONFile('db.json'), { posts: [] })

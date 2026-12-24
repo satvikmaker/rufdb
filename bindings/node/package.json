@@ -1,5 +1,5 @@
 {
-  "name": "rufdb",
+  "name": "rufdb-js",
   "version": "3.0.0",
   "description": "A small, fast JSON database in a file you can read. Updates in microseconds, atomic writes, transactions across processes. Runs code written for lowdb 7.",
   "keywords": [

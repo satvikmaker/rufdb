@@ -8,7 +8,7 @@ description: Test code that uses a database without leaving files around.
 `Memory` and `MemorySync` take the place of a file.
 
 ```js
-import { Memory, RufDB } from 'rufdb'
+import { Memory, RufDB } from 'rufdb-js'
 
 const addPost = (db, title) => db.update(({ posts }) => posts.push({ title }))
 

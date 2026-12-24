@@ -17,7 +17,7 @@ import {
   LowSync,
   Memory,
   MemorySync
-} from 'rufdb'
+} from 'rufdb-js'
 
 import { readJSON, temporaryFile } from './helpers.js'
 
@@ -235,7 +235,7 @@ test('transactions in memory take turns, as they do in a file', async () => {
 test('transactions in several processes take turns', async () => {
   const file = temporaryFile()
   const script = `
-    import { JSONFileSyncPreset } from ${JSON.stringify(import.meta.resolve('rufdb'))}
+    import { JSONFileSyncPreset } from ${JSON.stringify(import.meta.resolve('rufdb-js'))}
     const db = JSONFileSyncPreset(${JSON.stringify(file)}, { n: 0 })
     for (let i = 0; i < 25; i++) db.transaction(data => data.n++)
   `
