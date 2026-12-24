@@ -1,6 +1,6 @@
 [package]
 name = "rufdb"
-version = "3.0.0"
+version = "3.0.1"
 edition = "2024"
 # `File::lock`, which transactions are built on.
 rust-version = "1.89"

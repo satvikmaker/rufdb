@@ -2,6 +2,17 @@
 
 rufdb follows [semantic versioning](https://semver.org). The crate, the npm package and the Python package share one version number.
 
+## 3.0.1
+
+### New
+
+- The JavaScript package is on npm, as `rufdb-js`. npm does not allow the name `rufdb`: it is too close to that of another package.
+
+### Fixed
+
+- Windows: reading a file could fail with "Access is denied" at the moment that its journal was deleted, which happens when a program closes the file or ends. Nothing was lost, but the read returned an error. Now it waits until that is over, as writing always has.
+- The READMEs on crates.io and PyPI give the right name of the npm package.
+
 ## 3.0.0
 
 The fast one. In JavaScript, an update takes a few microseconds, however large the file is.
@@ -12,7 +23,6 @@ The fast one. In JavaScript, an update takes a few microseconds, however large t
 - `update` in `RufDB` is a transaction: it starts from what is in the file, and nothing changes if it fails.
 - `close()`, and `await using`, put everything into `db.json` and leave no other file behind. That also happens by itself when the program ends.
 - Rust: `RufDB` and `RufDBSync` are the names of the database types.
-- The JavaScript package is on npm, as `rufdb-js`. npm does not allow the name `rufdb`: it is too close to that of another package.
 
 ### Faster
 
