@@ -8,8 +8,8 @@ import fs from 'node:fs'
 import test from 'node:test'
 
 import lodash from 'lodash'
-import { Low, LowSync, Memory, MemorySync } from 'rufdb'
-import { JSONFile, JSONFileSync, TextFile, TextFileSync } from 'rufdb/node'
+import { Low, LowSync, Memory, MemorySync } from 'rufdb-js'
+import { JSONFile, JSONFileSync, TextFile, TextFileSync } from 'rufdb-js/node'
 
 import { temporaryFile } from './helpers.js'
 

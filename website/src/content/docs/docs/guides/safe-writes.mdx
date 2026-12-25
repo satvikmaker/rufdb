@@ -57,7 +57,7 @@ With `durable`, a write returns only when the data is on the disk:
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json', { durable: true }), { orders: [] })
 ```

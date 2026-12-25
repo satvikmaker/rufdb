@@ -4,6 +4,7 @@ use std::fs;
 use std::io::{Seek, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Barrier;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 use std::{env, process, thread};
 
@@ -73,6 +74,13 @@ fn update(journal: &mut Journal, patch: &str) -> Since {
 
 fn close(mut journal: Journal) {
     journal.close().unwrap()().unwrap();
+}
+
+/// While others keep taking the lock, closing gives up after a while.
+fn close_in_the_end(mut journal: Journal) {
+    while let Err(e) = journal.close().unwrap()() {
+        assert!(e.to_string().contains("keeps it locked"), "{e}");
+    }
 }
 
 fn within(limit: Duration, is_done: impl Fn() -> bool) -> bool {
@@ -222,15 +230,20 @@ fn files_that_are_deleted_while_in_use_come_back() {
 #[test]
 fn a_crash_loses_nothing_that_was_written() {
     let (_directory, path) = directory();
-    fs::write(&path, r#"{"n": 0}"#).unwrap();
-    let mut db = journal(&path);
-    for n in 1..=3 {
-        update(&mut db, &set(n));
-    }
-    // As a killed process would.
     let journal_path = beside(&path, "journal");
-    let whole = fs::read(&journal_path).unwrap();
-    drop(db);
+    let whole = loop {
+        fs::write(&path, r#"{"n": 0}"#).unwrap();
+        let mut db = journal(&path);
+        for n in 1..=3 {
+            update(&mut db, &set(n));
+        }
+        // As a killed process would.
+        let whole = fs::read(&journal_path).unwrap();
+        // On a busy machine, the changes can be in the file by now.
+        if on_disk(&path)["n"] == 0 {
+            break whole;
+        }
+    };
 
     // The last write can be cut short anywhere.
     let last_line = whole.len() - (17 + set(3).len() + 1);
@@ -434,6 +447,38 @@ fn a_damaged_journal_is_left_out() {
     assert_eq!(on_disk(&path)["n"], 1);
 }
 
+/// Windows refuses to open a file at the moment that it is deleted.
+#[test]
+fn it_can_be_read_while_the_journal_is_deleted() {
+    const CHANGES: u64 = 300;
+    let (_directory, path) = directory();
+    fs::write(&path, r#"{"n": 0}"#).unwrap();
+    let is_done = AtomicBool::new(false);
+    thread::scope(|scope| {
+        for _ in 0..3 {
+            scope.spawn(|| {
+                let (started, mut before) = (Instant::now(), 0);
+                // Not forever, in case the changes fail.
+                while !is_done.load(Ordering::Relaxed) && started.elapsed().as_secs() < 60 {
+                    let now = stored(&path)["n"].as_u64().unwrap();
+                    assert!(now >= before, "{now} after {before}");
+                    before = now;
+                }
+            });
+        }
+        for n in 1..=CHANGES {
+            let mut db = journal(&path);
+            update(&mut db, &set(n));
+            close(db);
+        }
+        is_done.store(true, Ordering::Relaxed);
+    });
+    assert_eq!(
+        (on_disk(&path)["n"].as_u64(), files(&path).len()),
+        (Some(CHANGES), 1)
+    );
+}
+
 /// In a loop, while others read, fold, and open and close it. Every change has
 /// to be there in the end, once.
 #[test]
@@ -455,10 +500,10 @@ fn threads_do_not_lose_changes() {
                     update(&mut db, &patch);
                     // One of them closes it all the time.
                     if writer == 0 && i % 50 == 0 {
-                        close(std::mem::replace(&mut db, journal(path)));
+                        close_in_the_end(std::mem::replace(&mut db, journal(path)));
                     }
                 }
-                close(db);
+                close_in_the_end(db);
             });
         }
         scope.spawn(|| {

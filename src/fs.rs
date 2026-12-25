@@ -14,7 +14,7 @@ use crate::error::{Error, Operation};
 /// Read a text file, or `None` if it does not exist.
 pub(crate) fn read(path: &Path) -> Result<Option<(String, FileId)>, Error> {
     let read = || -> io::Result<(String, FileId)> {
-        let mut file = File::open(path)?;
+        let mut file = open(path, OpenOptions::new().read(true))?;
         let metadata = file.metadata()?;
         let mut text = String::with_capacity(usize::try_from(metadata.len()).unwrap_or(0));
         file.read_to_string(&mut text)?;
@@ -243,24 +243,38 @@ fn fill(
     }
 }
 
-/// Windows refuses to replace a file that a virus scanner or an indexer has
-/// open, usually for a few milliseconds. Retry for up to a second.
-fn rename(from: &Path, to: &Path) -> io::Result<()> {
+/// Windows refuses to open a file that somebody is deleting, and to replace or
+/// delete one that a virus scanner or an indexer has open. That is over within
+/// microseconds, or a few milliseconds. But it looks the same as a file that one
+/// may not use, so do not try for longer than about a second.
+fn patiently<T>(mut attempt: impl FnMut() -> io::Result<T>) -> io::Result<T> {
     const ACCESS_DENIED: i32 = 5;
     const SHARING_VIOLATION: i32 = 32;
 
-    for _ in 0..20 {
-        match fs::rename(from, to) {
+    let mut pause = Duration::from_millis(1);
+    let mut waited = Duration::ZERO;
+    loop {
+        match attempt() {
             Err(e)
                 if cfg!(windows)
-                    && matches!(e.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION)) =>
+                    && matches!(e.raw_os_error(), Some(ACCESS_DENIED | SHARING_VIOLATION))
+                    && waited < Duration::from_secs(1) =>
             {
-                thread::sleep(Duration::from_millis(50));
+                thread::sleep(pause);
+                waited += pause;
+                pause = (pause * 2).min(Duration::from_millis(50));
             }
             result => return result,
         }
     }
-    fs::rename(from, to)
+}
+
+pub(crate) fn open(path: &Path, options: &OpenOptions) -> io::Result<File> {
+    patiently(|| options.open(path))
+}
+
+fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    patiently(|| fs::rename(from, to))
 }
 
 /// The file whose lock keeps other writers of `path` out. Every write replaces
@@ -529,7 +543,7 @@ pub(crate) fn is_at(file: &File, path: &Path, op: Operation) -> Result<bool, Err
 
 /// Delete a file, if it is there.
 pub(crate) fn remove(path: &Path) -> Result<(), Error> {
-    match fs::remove_file(path) {
+    match patiently(|| fs::remove_file(path)) {
         Err(e) if e.kind() != ErrorKind::NotFound => Err(Error::io(Operation::Write, path, e)),
         _ => Ok(()),
     }
@@ -545,11 +559,11 @@ pub(crate) fn open_sibling(
     path: &Path,
     options: &OpenOptions,
 ) -> Result<File, Error> {
-    let result = match options.open(path) {
+    let result = match open(path, options) {
         Err(e) if e.kind() == ErrorKind::NotFound => {
             let parent = directory(path);
             fs::create_dir_all(parent).map_err(|e| Error::io(Operation::Create, parent, e))?;
-            options.open(path)
+            open(path, options)
         }
         result => result,
     };

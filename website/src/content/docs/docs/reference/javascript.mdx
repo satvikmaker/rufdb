@@ -1,6 +1,6 @@
 ---
 title: JavaScript
-description: Every export of the rufdb npm package, with its signature, parameters, errors and examples.
+description: Every export of rufdb-js, the npm package, with its signature, parameters, errors and examples.
 ---
 
 import { TabItem, Tabs } from '@astrojs/starlight/components'
@@ -10,10 +10,12 @@ import Spec from '../../../../components/api/Spec.astro'
 import Throws from '../../../../components/api/Throws.astro'
 
 ```sh
-npm install rufdb
+npm install rufdb-js
 ```
 
-For Node.js 22.12 or newer, on Linux (glibc and musl), macOS and Windows, on x64 and arm64. The package is ESM, has no dependencies, and includes TypeScript types. `require('rufdb')` works too. Everything is exported from both `rufdb` and `rufdb/node`, so that imports from lowdb need only a new name.
+The package is called `rufdb-js`, because npm does not allow the name `rufdb`: it is too close to that of another package.
+
+For Node.js 22.12 or newer, on Linux (glibc and musl), macOS and Windows, on x64 and arm64. The package is ESM, has no dependencies, and includes TypeScript types. `require('rufdb-js')` works too. Everything is exported from both `rufdb-js` and `rufdb-js/node`, so that imports from lowdb need only a new name.
 
 ## At a glance
 
@@ -46,7 +48,7 @@ For Node.js 22.12 or newer, on Linux (glibc and musl), macOS and Windows, on x64
 Your data, and an [adapter](#adapters) that loads and stores it.
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { posts: [] })
 await db.read()
@@ -77,7 +79,7 @@ Makes a database. This touches no file: call [`read`](#dbread) to load what is s
 In TypeScript, the data has the type of `defaultData`. When that does not say enough, as with an empty array, say what the data is:
 
 ```ts title="An object, with its type"
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 type Post = { title: string; views: number }
 type Data = { posts: Post[]; theme?: 'light' | 'dark' }
@@ -89,7 +91,7 @@ await db.update(data => {
 ```
 
 ```js title="Data that is an array"
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('todo.json'), [])
 await db.update(items => items.push('buy milk'))
@@ -114,7 +116,7 @@ Call it once after making a database. Call it again to see what other programs h
 </Spec>
 
 ```js title="See what others have changed"
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const mine = new RufDB(new JSONFile('db.json'), { visits: 0 })
 const theirs = new RufDB(new JSONFile('db.json'), { visits: 0 })
@@ -136,7 +138,7 @@ set data(data: T)
 The data as of the last `read`, `update` or `transaction`. It is made of ordinary objects and arrays, so look things up with plain JavaScript. That costs nothing extra.
 
 ```js title="Find, filter, sort, count"
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), {
   posts: [
@@ -156,7 +158,7 @@ console.log(Object.groupBy(posts, post => (post.views > 100 ? 'hot' : 'cold')).h
 **Do not change it in place.** `update` stores what is changed in its own function, and a change made elsewhere is not stored. TypeScript reports one as an error:
 
 ```ts
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB<{ posts: string[] }>(new JSONFile('db.json'), { posts: [] })
 
@@ -192,7 +194,7 @@ With a `JSONFile`, only what changed is written. So an update takes the same few
 <TabItem label="Add">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { posts: [] })
 
@@ -205,7 +207,7 @@ console.log(db.data.posts) // [ { id: 1, title: 'Hello', views: 0 } ]
 <TabItem label="Change">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), {
   posts: [{ id: 1, title: 'Hello', views: 0 }]
@@ -224,7 +226,7 @@ console.log(db.data.posts[0]) // { id: 1, title: 'Hello again', views: 1, edited
 <TabItem label="Remove">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { posts: ['a', 'b', 'c'], draft: 'd' })
 
@@ -240,7 +242,7 @@ console.log(db.data) // { posts: [ 'a', 'c' ] }
 <TabItem label="Give up">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('stock.json'), { left: 1 })
 
@@ -259,7 +261,7 @@ console.log(db.data.left) // 0
 <TabItem label="Async">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { rates: {} })
 const fetchRate = async currency => (currency === 'EUR' ? 1 : 1.17)
@@ -278,7 +280,7 @@ console.log(db.data.rates) // { USD: 1.17 }
 You can start updates without waiting for the one before. They are done one at a time, in the order you called them:
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { hits: 0 })
 await Promise.all(Array.from({ length: 100 }, () => db.update(data => data.hits++)))
@@ -310,7 +312,7 @@ The same as [`update`](#dbupdatefn), and gives you what `fn` returns.
 </Spec>
 
 ```js title="Give out numbers, each only once"
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { lastId: 0, posts: [] })
 
@@ -326,7 +328,7 @@ console.log(await addPost('Hello again')) // 2
 ```
 
 ```js title="Take a job from a queue"
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('jobs.json'), { waiting: ['resize', 'send'] })
 const takeJob = () => db.transaction(({ waiting }) => waiting.shift())
@@ -352,7 +354,7 @@ Stores all of `db.data`, in place of what is stored. It does not look at what ot
 </Spec>
 
 ```js title="Start over"
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { posts: ['old'] })
 
@@ -373,7 +375,7 @@ Call it before you copy the file, or before another program that does not know r
 ```js title="Copy a finished file"
 import { copyFile } from 'node:fs/promises'
 
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { posts: [] })
 await db.update(({ posts }) => posts.push('Hello'))
@@ -387,7 +389,7 @@ await copyFile('db.json', 'backup.json')
 ```ts
 import { readFileSync } from 'node:fs'
 
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 {
   await using db = new RufDB(new JSONFile('db.json'), { visits: 0 })
@@ -405,7 +407,7 @@ adapter: Adapter<T>
 The adapter. You can assign another one, for example to store the same data somewhere else:
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { theme: 'dark' })
 await db.read()
@@ -439,7 +441,7 @@ An update takes microseconds, but reading a file, writing all of it, and waiting
 </Spec>
 
 ```js title="Settings of a command-line tool"
-import { JSONFileSync, RufDBSync } from 'rufdb'
+import { JSONFileSync, RufDBSync } from 'rufdb-js'
 
 const settings = new RufDBSync(new JSONFileSync('settings.json'), { theme: 'light', runs: 0 })
 
@@ -486,7 +488,7 @@ Keeps the data in a JSON file. It is the only adapter with which an update store
 <TabItem label="Relative path">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 // In the directory that the program is started from.
 const db = new RufDB(new JSONFile('data/db.json'), { posts: [] })
@@ -497,7 +499,7 @@ await db.update(({ posts }) => posts.push('Hello'))
 <TabItem label="Beside the code">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 // Next to this file, wherever the program is started from.
 const file = new JSONFile(new URL('db.json', import.meta.url))
@@ -509,7 +511,7 @@ await db.update(({ posts }) => posts.push('Hello'))
 <TabItem label="Durable">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('orders.json', { durable: true }), { orders: [] })
 
@@ -521,7 +523,7 @@ await db.update(({ orders }) => orders.push({ id: 1, total: 40 }))
 <TabItem label="On its own">
 
 ```js
-import { JSONFileSync } from 'rufdb'
+import { JSONFileSync } from 'rufdb-js'
 
 const file = new JSONFileSync('settings.json')
 
@@ -555,7 +557,7 @@ Keeps the data in a file in any text format, such as YAML, TOML or CSV. [Other f
 ```js title="One item per line"
 import { readFileSync } from 'node:fs'
 
-import { DataFile, RufDB } from 'rufdb'
+import { DataFile, RufDB } from 'rufdb-js'
 
 const file = new DataFile('todo.txt', {
   parse: text => text.split('\n'),
@@ -569,7 +571,7 @@ console.log(JSON.stringify(readFileSync('todo.txt', 'utf8'))) // "buy milk\ncall
 ```
 
 ```js title="JSON without line breaks"
-import { DataFile, RufDB } from 'rufdb'
+import { DataFile, RufDB } from 'rufdb-js'
 
 const file = new DataFile('small.json', JSON)
 const db = new RufDB(file, { posts: [] })
@@ -585,7 +587,7 @@ new TextFile(path: PathLike, options?: { durable?: boolean })
 Keeps a string in a file, as it is. It takes the same parameters as [`JSONFile`](#jsonfile). A string cannot be changed in place, so assign a new one and call `write`.
 
 ```js
-import { RufDB, TextFile } from 'rufdb'
+import { RufDB, TextFile } from 'rufdb-js'
 
 const note = new RufDB(new TextFile('note.txt'), '')
 await note.read()
@@ -604,7 +606,7 @@ new MemorySync<T>()
 Keeps a copy of the data in memory, and takes no arguments. Use it to [test](/rufdb/docs/guides/testing/) code that uses a database, without files.
 
 ```js
-import { Memory, RufDB } from 'rufdb'
+import { Memory, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new Memory(), { posts: [] })
 await db.update(({ posts }) => posts.push('Hello'))
@@ -643,7 +645,7 @@ Anything with these methods is an adapter.
 </Spec>
 
 ```js title="A key in a Map, or in any other key-value store"
-import { RufDB } from 'rufdb'
+import { RufDB } from 'rufdb-js'
 
 class KeyValueAdapter {
   constructor(store, key) {
@@ -689,7 +691,7 @@ new LowSync<T>(adapter: SyncAdapter<T>, defaultData: T)
 `transaction` is the same in both.
 
 ```js
-import { JSONFile, Low } from 'rufdb'
+import { JSONFile, Low } from 'rufdb-js'
 
 const db = new Low(new JSONFile('db.json'), { posts: [] })
 await db.read()
@@ -718,7 +720,7 @@ Makes a `Low` for a JSON file, and reads the file. When the environment variable
 </Spec>
 
 ```js
-import { JSONFilePreset } from 'rufdb'
+import { JSONFilePreset } from 'rufdb-js'
 
 const db = await JSONFilePreset('db.json', { posts: [] })
 await db.update(({ posts }) => posts.push('Hello'))
@@ -738,7 +740,7 @@ A missing file is not an error. When an update fails, the file and `db.data` sta
 ```js title="Tell them apart"
 import { writeFileSync } from 'node:fs'
 
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 writeFileSync('db.json', '{ "posts": [')
 const db = new RufDB(new JSONFile('db.json'), { posts: [] })
@@ -765,7 +767,7 @@ These are exported for TypeScript, next to the classes:
 | `DeepReadonly<T>` | `T`, all the way down only to look at. The type of `db.data` |
 
 ```ts title="A function that takes any database"
-import { Memory, RufDB } from 'rufdb'
+import { Memory, RufDB } from 'rufdb-js'
 
 type Data = { posts: { title: string }[] }
 

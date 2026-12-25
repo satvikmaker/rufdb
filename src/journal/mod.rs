@@ -51,7 +51,7 @@ fn journal_path(path: &Path) -> Result<PathBuf, Error> {
 }
 
 fn open_if_there(path: &Path, options: &OpenOptions, op: Operation) -> Result<Option<File>, Error> {
-    match options.open(path) {
+    match fs::open(path, options) {
         Ok(file) => Ok(Some(file)),
         // The last two are for paths where there cannot be such a file. Whoever
         // opens the JSON file itself gets a better error, or none.
@@ -562,7 +562,7 @@ impl Journal {
         let flush = |path: &Path| {
             // Windows only flushes a file that is open for writing.
             let options = OpenOptions::new().read(true).write(cfg!(windows)).clone();
-            let result = options.open(path).and_then(|file| file.sync_all());
+            let result = fs::open(path, &options).and_then(|file| file.sync_all());
             result.map_err(|e| Error::io(Operation::Flush, path, e))
         };
         flush(&self.path)?;

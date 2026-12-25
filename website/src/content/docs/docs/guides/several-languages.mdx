@@ -6,7 +6,7 @@ description: Share one file between JavaScript, Python, Rust, C and the shell.
 The file is plain JSON, so any program can read it. The rufdb packages can also change it at the same time, because their [transactions](/rufdb/docs/guides/transactions/) use the same lock.
 
 ```js title="server.js"
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { visits: 0 })
 await db.update(data => data.visits++)

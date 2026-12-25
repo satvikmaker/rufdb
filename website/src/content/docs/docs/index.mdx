@@ -11,7 +11,7 @@ rufdb is a small database that keeps your app's data in one JSON file. You open 
 <TabItem label="JavaScript">
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 const db = new RufDB(new JSONFile('db.json'), { posts: [] })
 await db.read()

@@ -137,7 +137,7 @@ dependencies = [
 
 [[package]]
 name = "rufdb"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "rustix",
  "serde",
@@ -147,7 +147,7 @@ dependencies = [
 
 [[package]]
 name = "rufdb-python"
-version = "3.0.0"
+version = "3.0.1"
 dependencies = [
  "pyo3",
  "rufdb",

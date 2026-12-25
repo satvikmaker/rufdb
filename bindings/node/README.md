@@ -5,11 +5,11 @@
 A small database that keeps your app's data in a plain `db.json`. An update takes a few microseconds however large the file is, a crash never leaves half a file, and several processes can change it at once.
 
 ```sh
-npm install rufdb
+npm install rufdb-js
 ```
 
 ```js
-import { JSONFile, RufDB } from 'rufdb'
+import { JSONFile, RufDB } from 'rufdb-js'
 
 // Load db.json, or start from the default if there is none yet.
 const db = new RufDB(new JSONFile('db.json'), { posts: [] })
@@ -43,7 +43,7 @@ The [reference](https://satvikmaker.github.io/rufdb/docs/reference/javascript/) 
 
 ```diff
 - import { JSONFilePreset } from 'lowdb/node'
-+ import { JSONFilePreset } from 'rufdb/node'
++ import { JSONFilePreset } from 'rufdb-js/node'
 ```
 
 `Low`, `LowSync` and the presets work like lowdb 7's, and pass its own tests. The [guide](https://satvikmaker.github.io/rufdb/docs/from-lowdb/) lists the few differences, and shows how to move on to `RufDB`.

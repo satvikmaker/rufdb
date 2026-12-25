@@ -68,7 +68,7 @@ const node = path.join(repository, 'bindings/node')
 const newProject = () => {
   const directory = newDirectory()
   fs.mkdirSync(path.join(directory, 'node_modules'))
-  fs.symlinkSync(node, path.join(directory, 'node_modules/rufdb'), 'junction')
+  fs.symlinkSync(node, path.join(directory, 'node_modules/rufdb-js'), 'junction')
   return directory
 }
 const isProgram = ({ code }) => /^import /m.test(code)

@@ -7,6 +7,6 @@
   "dependencies": {
     "lowdb7": "npm:lowdb@7.0.1",
     "lowdb8": "npm:lowdb@8.0.3",
-    "rufdb": "file:../bindings/node"
+    "rufdb-js": "file:../bindings/node"
   }
 }

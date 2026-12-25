@@ -4,7 +4,7 @@ import fs from 'node:fs'
 
 import { JSONFilePreset, JSONFileSyncPreset } from 'lowdb7/node'
 import { open } from 'lowdb8'
-import { JSONFile, JSONFileSync, RufDB, RufDBSync } from 'rufdb'
+import { JSONFile, JSONFileSync, RufDB, RufDBSync } from 'rufdb-js'
 
 const writeJSON = (file, data) => fs.writeFileSync(file, JSON.stringify(data, null, 2))
 
